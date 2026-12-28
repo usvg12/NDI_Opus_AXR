@@ -1,0 +1,133 @@
+#include <atomic>
+#include <chrono>
+#include <string>
+#include <thread>
+
+#include "core/base/clock.h"
+#include "core/base/json.h"
+#include "core/base/stats.h"
+#include "core/base/worker.h"
+#include "core/ndi/ndi_config.h"
+#include "core/ndi/xml_scan.h"
+#include "core/video/latest_mailbox.h"
+#include "tests/testing.h"
+
+using namespace lp;
+
+TEST(json_nests_and_separates) {
+    JsonWriter j;
+    j.beginObject().field("a", 1).key("b").beginArray().value("x").value(true).beginObject().endObject().endArray();
+    j.field("c", 2.5).endObject();
+    CHECK_EQ(j.str(), std::string(R"({"a":1,"b":["x",true,{}],"c":2.5})"));
+}
+
+TEST(json_escapes_everything_unsafe) {
+    JsonWriter j;
+    j.value(std::string_view("q\" b\\ n\n t\t \x01 caf\xC3\xA9", 19));
+    CHECK_EQ(j.str(), std::string("\"q\\\" b\\\\ n\\n t\\t \\u0001 caf\xC3\xA9\""));
+}
+
+TEST(json_replaces_invalid_utf8) {
+    for (const char* bad : {"\xFF", "\xC0\x80", "\xE0\x80\x80", "\xED\xA0\x80", "\xF5\x80\x80\x80", "\xC3"}) {
+        JsonWriter j;
+        j.value(bad);
+        CHECK(j.str().find("\xEF\xBF\xBD") != std::string::npos);
+        for (std::size_t i = 0; i < j.str().size();) {
+            const std::size_t n = utf8SequenceLength(std::string_view(j.str()).substr(i));
+            REQUIRE(n > 0);
+            i += n;
+        }
+    }
+}
+
+TEST(json_non_finite_numbers_become_null) {
+    JsonWriter j;
+    j.beginArray().value(std::nan("")).value(1.0 / 0.0).value(-0.5).endArray();
+    CHECK_EQ(j.str(), std::string("[null,null,-0.5]"));
+}
+
+TEST(xml_finds_nested_elements_and_decodes_entities) {
+    const auto e = findXmlElement(R"(<?xml version="1.0"?><!-- <a x="no"/> --><g><a x='1 &lt; 2 &amp; &#65;&#x42;' y = "2"/></g>)", "a");
+    REQUIRE(e.has_value());
+    CHECK_EQ(e->get("x"), std::string("1 < 2 & AB"));
+    CHECK_EQ(e->get("y"), std::string("2"));
+    CHECK_EQ(e->get("z", "none"), std::string("none"));
+}
+
+TEST(xml_survives_malformed_input) {
+    const std::string samples[] = {
+        "", "<", "<a", "<a ", "<a b", "<a b=", "<a b='", "<a b=\"unclosed>", "<<<>>>", "</", "<!--", "<![CDATA[", "<a b=c>",
+        "<a & b='1'/>", "<a b='&bogus; &#xFFFFFFFF; &#0; &'/>", std::string("<a\0b='1'/>", 11), "<a><b c='1'", "<é ü='1'/>",
+    };
+    for (const std::string& s : samples) {
+        scanXml(s, [](const XmlElement&) { return true; });
+        // Every truncation must be survivable too, since frames can be cut short.
+        for (std::size_t n = 0; n < s.size(); ++n) scanXml(std::string_view(s).substr(0, n), [](const XmlElement&) { return true; });
+    }
+    const auto e = findXmlElement("<bad <ndi_x v='7'/>", "ndi_x");
+    REQUIRE(e.has_value());
+    CHECK_EQ(e->get("v"), std::string("7"));
+}
+
+TEST(xml_escape_round_trips) {
+    const std::string text = "a & b < \"c\" > 'd'";
+    const auto e = findXmlElement("<t v=\"" + escapeXml(text) + "\"/>", "t");
+    REQUIRE(e.has_value());
+    CHECK_EQ(e->get("v"), text);
+}
+
+TEST(host_lists_are_normalised) {
+    CHECK_EQ(normalizeHostList(" 10.0.0.1 ; 10.0.0.2,\n,cam-3.local:5961, "), std::string("10.0.0.1,10.0.0.2,cam-3.local:5961"));
+    CHECK_EQ(normalizeHostList("\"}{"), std::string(""));
+}
+
+TEST(ndi_config_disables_multicast_by_default) {
+    NdiNetworkConfig c;
+    c.discoveryServers = "10.1.1.1";
+    c.groups = "Stage \"A\"";
+    CHECK_EQ(toNdiConfigJson(c),
+             std::string(R"({"ndi":{"networks":{"ips":"","discovery":"10.1.1.1"},"groups":{"recv":"Stage \"A\""},)"
+                         R"("multicast":{"recv":{"enable":false}}}})"));
+}
+
+TEST(sample_window_percentiles) {
+    SampleWindow w;
+    CHECK_EQ(w.summarize().count, 0);
+    for (int i = 0; i < 1000; ++i) w.add(i % 100);  // Only the last 256 count.
+    const auto s = w.summarize();
+    CHECK_EQ(s.count, 256);
+    CHECK_NEAR(s.p50, 50, 12);
+    CHECK_NEAR(s.max, 99, 0);
+    CHECK(s.p50 <= s.p95 && s.p95 <= s.p99 && s.p99 <= s.max);
+}
+
+TEST(rate_meter_measures_and_goes_quiet) {
+    RateMeter m;
+    int64_t t = 1'000'000'000;
+    for (int i = 0; i < 100; ++i) m.tick(t += 16'683'333);
+    CHECK_NEAR(m.perSecond(t), 59.94, 0.01);
+    CHECK_EQ(m.perSecond(t + 2 * kNsPerSec), 0.0);
+}
+
+TEST(mailbox_keeps_only_the_latest) {
+    LatestMailbox<int> box;
+    CHECK(!box.take().has_value());
+    CHECK(!box.put(1));
+    CHECK(box.put(2));
+    CHECK_EQ(box.take().value(), 2);
+    CHECK(box.empty());
+}
+
+TEST(worker_wakes_promptly_when_stopped) {
+    Worker w;
+    std::atomic<bool> entered{false};
+    w.start("sleeper", ThreadRole::Normal, [&] {
+        entered = true;
+        w.sleepFor(std::chrono::seconds(30));
+    });
+    while (!entered) std::this_thread::yield();
+    const int64_t start = nowNs();
+    w.stop();
+    CHECK(nowNs() - start < 2 * kNsPerSec);
+    w.stop();  // Harmless twice.
+}

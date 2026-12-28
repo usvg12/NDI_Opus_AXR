@@ -1,75 +1,31 @@
-# Unity generated
-/[Ll]ibrary/
-/[Tt]emp/
-/[Oo]bj/
-/[Bb]uild/
-/[Bb]uilds/
-/[Ll]ogs/
-/[Uu]ser[Ss]ettings/
-
-# Visual Studio / Rider cache
-.vs/
-.idea/
-*.csproj
-*.sln
-*.suo
-*.tmp
-*.user
-*.userprefs
-*.pidb
-*.booproj
-*.svd
-*.pdb
-*.mdb
-*.opendb
-*.VC.db
-
-# Unity3D generated meta files
-*.pidb.meta
-*.pdb.meta
-*.mdb.meta
-
-# OS files
-.DS_Store
-.DS_Store?
-._*
-.Spotlight-V100
-.Trashes
-ehthumbs.db
-Thumbs.db
-
-# Crash reports
-sysinfo.txt
-crashlytics-build.properties
-
-# Builds
+# Gradle, Android Studio and native builds
+.gradle/
+.kotlin/
+.cxx/
+.externalNativeBuild/
+build/
+local.properties
 *.apk
 *.aab
-*.unitypackage
-*.app
-
-# NDI SDK binaries (must be downloaded separately)
-Assets/Plugins/NDI/libndi.so
-Assets/Plugins/NDI/Android/
-Assets/Plugins/NDI/Processing.NDI.Lib.dll
-Assets/Plugins/NDI/*.bundle
-Assets/Plugins/NDI/*.dylib
-
-# Gradle
-.gradle/
-local.properties
 *.aar
-!Assets/Plugins/**/*.aar
+*.hprof
+captures/
 
-# TextMeshPro (auto-generated)
-Assets/TextMesh Pro/
+# Signing material must never be committed
+*.jks
+*.keystore
+keystore.properties
 
-# Plastic SCM
-ignore.conf
-*.private.0
-*.private
+# The NDI runtime is licensed separately and must not be redistributed here. See docs/NDI_RUNTIME.md.
+libndi*.so*
+app/src/main/jniLibs/
 
-# Addressables
-/[Aa]ssets/[Aa]ddressable[Aa]ssets[Dd]ata/*/*.bin*
-/[Aa]ssets/[Ss]treamingAssets/aa.meta
-/[Aa]ssets/[Ss]treamingAssets/aa/*
+# Editors
+.idea/
+*.iml
+.vscode/
+.vs/
+
+# Operating systems
+.DS_Store
+Thumbs.db
