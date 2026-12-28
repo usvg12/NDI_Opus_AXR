@@ -89,6 +89,26 @@ TEST(xml_survives_malformed_input) {
     CHECK_EQ(e->get("v"), std::string("7"));
 }
 
+TEST(xml_decodes_characters_of_every_length) {
+    const auto decoded = [](const std::string& text) { return findXmlElement("<a b=\"" + text + "\"/>", "a")->get("b"); };
+    CHECK_EQ(decoded("&#233;&#xE9;&#xe9;"), std::string("\u00E9\u00E9\u00E9"));  // Two bytes in UTF-8.
+    CHECK_EQ(decoded("&#8364;&#x20aC;"), std::string("\u20AC\u20AC"));             // Three.
+    CHECK_EQ(decoded("&#128247;&#x1F4F7;&#x010FFFF;"), std::string("\U0001F4F7\U0001F4F7\U0010FFFF"));  // Four.
+    for (const char* noCharacter : {"&#xD800;", "&#x110000;", "&#0;"}) CHECK_EQ(decoded(noCharacter), std::string("\uFFFD"));
+    for (const std::string text : {"&#;", "&#x;", "&#xZ;", "&#-1;", "&nbsp;", "&;", "&", "a & b", "&&amp"}) CHECK_EQ(decoded(text), text);
+}
+
+TEST(xml_takes_no_longer_than_its_length_explains) {
+    for (const char* piece : {"&", "&#", "<", "<a ", "a='", "<!", "<!--", "]]>"}) {
+        std::string text = "<a b=\"";
+        while (text.size() < 2'000'000) text += piece;
+        const int64_t start = nowNs();
+        scanXml(text, [](const XmlElement&) { return true; });
+        scanXml(text + "\"/>", [](const XmlElement&) { return true; });
+        CHECK(nowNs() - start < 5 * kNsPerSec);  // Hours, if every character meant going through all of the text.
+    }
+}
+
 TEST(xml_escape_round_trips) {
     const std::string text = "a & b < \"c\" > 'd'";
     const auto e = findXmlElement("<t v=\"" + escapeXml(text) + "\"/>", "t");

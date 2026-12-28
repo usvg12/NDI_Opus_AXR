@@ -45,7 +45,7 @@ cmake --build build/host && ctest --test-dir build/host --output-on-failure
 | `test_player` | Connections that break, sources that move, precision that has to be reduced, cameras that have to stop |
 | `test_render` | Every pixel format, matrix, transfer function and pass against a reference calculated on the processor in double precision |
 | `test_render_loop` | Windows that come and go, lost devices, frames in any order, and each step of setting up that fails once |
-| `test_engine` | All of it together |
+| `test_engine` | All of it together, also with a sender that puts nonsense into every field it can |
 | `test_ndi_real` | The same with a genuine NDI library, see below |
 
 The drawing tests need a Vulkan device and are skipped without one. A software device such as Mesa's lavapipe will do

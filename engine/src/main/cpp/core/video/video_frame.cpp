@@ -84,19 +84,18 @@ const char* samplingOf(PixelFormat format) {
 
 int tightStride(PixelFormat format, int width) {
     if (width <= 0 || width > kMaxFrameDimension) return 0;
-    const int even = (width + 1) / 2 * 2;  // Chroma is shared by pairs of pixels.
     switch (format) {
         case PixelFormat::UYVY:
         case PixelFormat::UYVA:
         case PixelFormat::P216:
-        case PixelFormat::PA16: return even * 2;
-        case PixelFormat::NV12:
-        case PixelFormat::I420:
-        case PixelFormat::YV12: return even;
-        case PixelFormat::NA48:
-        case PixelFormat::NB48: return width;
+        case PixelFormat::PA16:
         case PixelFormat::NA4G:
         case PixelFormat::NB4G: return width * 2;
+        case PixelFormat::NV12:
+        case PixelFormat::I420:
+        case PixelFormat::YV12:
+        case PixelFormat::NA48:
+        case PixelFormat::NB48: return width;
         case PixelFormat::BGRA:
         case PixelFormat::BGRX:
         case PixelFormat::RGBA:

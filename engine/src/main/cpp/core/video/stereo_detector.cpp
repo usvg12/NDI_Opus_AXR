@@ -293,7 +293,8 @@ bool StereoDetector::addFrame(const LumaThumbnail& thumbnail, int width, int pic
 
 float eyeAspectRatio(int width, int pictureHeight, float pictureAspect, StereoLayout layout) {
     if (width <= 0 || pictureHeight <= 0) return 16.0f / 9.0f;
-    const float storage = static_cast<float>(width) / static_cast<float>(pictureHeight);
+    constexpr float kLongest = 200;  // Strips of LEDs can be long, but the other side must not disappear.
+    const float storage = std::clamp(static_cast<float>(width) / static_cast<float>(pictureHeight), 1 / kLongest, kLongest);
     const bool plausible = pictureAspect > 0.1f && pictureAspect < 20.0f;
     const float whole = plausible ? pictureAspect : storage;
     if (layout == StereoLayout::Mono) return whole;

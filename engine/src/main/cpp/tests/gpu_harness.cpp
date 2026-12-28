@@ -102,7 +102,7 @@ Readback GpuHarness::draw(const Surface& s, const PictureSettings& settings) {
 
 TestFrame TestFrame::make(PixelFormat pixel, int width, int height, int padding, FieldMode field) {
     TestFrame t;
-    t.frame.format = {pixel, width, height, tightStride(pixel, width) + padding, field};
+    t.frame.format = {pixel, width, height, tightStride(pixel, (width + 1) / 2 * 2) + padding, field};
     const auto planes = describePlanes(t.frame.format);
     REQUIRE(planes.has_value());
     t.frame.planes = *planes;

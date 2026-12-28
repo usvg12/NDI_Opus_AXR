@@ -39,6 +39,10 @@ std::string obey(FakeNdi& ndi, const std::string& command) {
         int rate = 0, channels = 0, samples = 0;
         words >> rate >> channels >> samples;
         ndi.pushAudio(rate, channels, samples, 0.1f);
+    } else if (verb == "web") {
+        std::string address;
+        std::getline(words, address);
+        ndi.setWebControl(address);
     } else if (verb == "metadata") {
         std::string xml;
         std::getline(words, xml);
@@ -47,6 +51,10 @@ std::string obey(FakeNdi& ndi, const std::string& command) {
         std::string log;
         for (const std::string& entry : ndi.ptzLog()) log += entry + "\n";
         return log;
+    } else if (verb == "count") {
+        std::string what;
+        words >> what;
+        return std::to_string(what == "finders" ? ndi.liveFinders() : what == "receivers" ? ndi.liveReceivers() : what == "allFinders" ? ndi.findersCreated() : ndi.receiversCreated());
     } else if (verb == "misuse") {
         std::string log;
         for (const std::string& entry : ndi.misuse()) log += entry + "\n";

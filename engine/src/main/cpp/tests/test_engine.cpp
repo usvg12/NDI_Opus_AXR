@@ -3,8 +3,12 @@
 
 #include <algorithm>
 #include <atomic>
+#include <climits>
+#include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <mutex>
+#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -54,6 +58,7 @@ private:
             REQUIRE(state.rfind(prefix, 0) == 0);
             const uint64_t next = std::stoull(state.substr(prefix.size()));
             CHECK(next > version);
+            CHECK(!contains(state, "null"));  // This is what becomes of a number that is none, and Kotlin does not take it.
             version = next;
             ++updates;
             std::lock_guard lock(mutex_);
@@ -187,6 +192,81 @@ TEST(engine_lets_a_new_listener_hear_what_is_going_on_now) {
     }
 }
 
+/// Everything in a frame except its memory is up to whoever sends it.
+TEST(engine_survives_whatever_a_sender_sends) {
+    lptest::GpuHarness::get();
+    lptest::FakeNdiHarness ndi;
+    ndi.runtime.reset();
+    ndi.fake->setConnected(true);
+    auto engine = Engine::create(testConfig());
+    REQUIRE(engine->start({LP_FAKE_NDI_PATH}, {}) == NdiRuntime::LoadStatus::Ok);
+    {
+        Pump pump(engine);
+        auto viewer = engine->createViewer();
+        viewer->renderer().setWindow(std::make_shared<HeadlessWindow>());
+        viewer->player().open({"CAM", "10.0.0.5:5961"});
+        REQUIRE(eventually([&] { return ndi.fake->liveReceivers() == 1; }));
+
+        std::mt19937 random(1);
+        const auto one = [&](const auto& list) { return list[random() % std::size(list)]; };
+        constexpr int sizes[] = {INT_MIN, -1, 0, 1, 2, 3, 64, 101, 720, 16384, 16385, INT_MAX};
+        constexpr int strides[] = {-1, 0, 0, 0, 1, 3, 1 << 15, 1 << 17, INT_MAX};
+        constexpr int rates[] = {INT_MIN, -1, 0, 1, 60, 1001, 60000, INT_MAX};
+        constexpr int64_t times[] = {INT64_MIN, -1, 0, 1, INT64_MAX / 100, INT64_MAX / 100 + 1, INT64_MAX - 1, INT64_MAX};
+        constexpr float numbers[] = {NAN, INFINITY, -INFINITY, -1, 0, 1e-30f, 0.5f, 1.5f, 1e30f};
+        constexpr uint32_t formats[] = {'U' | 'Y' << 8 | 'V' << 16 | 'Y' << 24, 'U' | 'Y' << 8 | 'V' << 16 | 'A' << 24, 'P' | '2' << 8 | '1' << 16 | '6' << 24,
+                                        'P' | 'A' << 8 | '1' << 16 | '6' << 24, 'N' | 'V' << 8 | '1' << 16 | '2' << 24, 'I' | '4' << 8 | '2' << 16 | '0' << 24,
+                                        'B' | 'G' << 8 | 'R' << 16 | 'A' << 24, 'N' | 'B' << 8 | '4' << 16 | '8' << 24, 'N' | 'A' << 8 | '4' << 16 | 'G' << 24, INT_MAX};
+        constexpr const char* words[] = {"<ndi_color_info ", "<ndi_tally_echo ", "transfer=\"", "bt_2100_pq\" ", "bt_2100_hlg\" ", "matrix='", "bt_2020' ",
+                                         "on_program=\"true\" ", "/>", "<", ">", "&#0;", "&#xD800;", "\xFF\xC0", "\"", "=", "<!--", "]]>", " "};
+        constexpr int audioRates[] = {INT_MIN, 0, 7999, 8000, 44100, 48000, 384000, 384001, INT_MAX};
+        constexpr int channels[] = {INT_MIN, 0, 1, 2, 6, 256, 257, INT_MAX};
+        constexpr int samples[] = {INT_MIN, 0, 1, 2, 800, 4800, INT_MAX};
+        const auto nonsense = [&] {
+            std::string text;
+            for (std::size_t n = random() % 12; n > 0; --n) text += one(words);
+            return text;
+        };
+        std::vector<float> out(480 * 2);
+        for (int i = 0; i < 400; ++i) {
+            FakeVideoFrame frame;
+            frame.width = one(sizes);
+            frame.height = std::abs(static_cast<int64_t>(frame.width)) > 1000 ? 1 + static_cast<int>(random() % 3) : one(sizes);
+            frame.stride = frame.height > 1000 ? 0 : one(strides);  // Or the stand-in would need gigabytes.
+            frame.fourCC = one(formats);
+            frame.frameFormatType = static_cast<int>(random() % 5);
+            frame.rateN = one(rates);
+            frame.rateD = one(rates);
+            frame.timestamp = one(times);
+            frame.metadata = nonsense();
+            frame.aspect = one(numbers);
+            frame.nullData = random() % 50 == 0;
+            ndi.fake->pushVideo(frame);
+            const int count = one(samples);
+            ndi.fake->pushAudio(one(audioRates), count > 4800 ? 0 : one(channels), count, one(numbers));
+            ndi.fake->pushMetadata(nonsense(), random() % 4 ? -1 : one(sizes));
+            REQUIRE(eventually([&] { return ndi.fake->pendingVideo() == 0 && ndi.fake->pendingAudio() == 0; }));
+            viewer->renderAudio(out.data(), 480);
+            for (const float sample : out) REQUIRE(std::fabs(sample) <= 1);
+            std::this_thread::sleep_for(std::chrono::milliseconds(3));
+        }
+        // It still works, and shows what comes next.
+        const int64_t before = viewer->renderer().stats().shown;
+        CHECK(before > 10);
+        FakeVideoFrame good;
+        good.width = 640;
+        good.height = 360;
+        Feeder feeder(ndi.fake, good);
+        CHECK(pump.sees("\"width\":640,\"height\":360"));
+        CHECK(eventually([&] { return viewer->renderer().stats().shown > before + 10; }));
+        CHECK(!contains(viewer->statsJson(), "null"));
+        viewer->player().close();
+    }
+    engine.reset();
+    CHECK_EQ(ndi.fake->outstandingFrames(), 0);
+    for (const std::string& problem : ndi.fake->misuse()) CHECK_EQ(problem, std::string());
+}
+
 TEST(engine_restarts_the_runtime_while_playing) {
     lptest::GpuHarness::get();
     lptest::FakeNdiHarness ndi;
@@ -203,14 +283,15 @@ TEST(engine_restarts_the_runtime_while_playing) {
         shown->player().open({"CAM", ""});
         auto hidden = engine->createViewer();  // Has no window, so its frames are never drawn.
         hidden->player().open({"CAM", ""});
+        const auto bothLive = [&] { return shown->player().info().state == PlayerState::Live && hidden->player().info().state == PlayerState::Live; };
         for (int round = 0; round < 3; ++round) {
-            CHECK(eventually([&] { return shown->player().info().state == PlayerState::Live && hidden->player().info().state == PlayerState::Live; }));
+            CHECK(eventually(bothLive));
             Engine::Network network;
             network.showLocalSources = round % 2 == 0;
             network.ndi.groups = round % 2 ? "Public,Studio" : "";
             CHECK(engine->start({LP_FAKE_NDI_PATH}, network) == NdiRuntime::LoadStatus::Ok);
         }
-        CHECK(eventually([&] { return shown->player().info().state == PlayerState::Live; }));
+        CHECK(eventually(bothLive));
         CHECK_EQ(ndi.fake->liveReceivers(), 2);
         // Losing the library altogether is not the end either.
         CHECK(engine->start({"/nowhere"}, {}) == NdiRuntime::LoadStatus::NotFound);

@@ -75,7 +75,8 @@ const char* samplingOf(PixelFormat format);
 /// no size computation can overflow.
 inline constexpr int kMaxFrameDimension = 16384;
 
-/// Bytes from one line to the next if there is no padding, or 0 for a nonsensical width.
+/// Bytes from one line to the next if there is no padding, or 0 for a nonsensical width. This is how the NDI headers
+/// define it. Where pairs of pixels share their chroma, that leaves no room for the last pair of an odd width.
 int tightStride(PixelFormat format, int width);
 
 /// Works out where each plane is, or returns nullopt if the description is not self-consistent. Frames that

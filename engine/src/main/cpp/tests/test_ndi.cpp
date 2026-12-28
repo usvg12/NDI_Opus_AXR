@@ -1,5 +1,6 @@
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <functional>
@@ -321,6 +322,21 @@ TEST(colour_metadata_carries_over_briefly) {
     CHECK(show("") == (std::pair{ColorDescription{}, false}));        // The sender really has stopped.
 }
 
+TEST(an_aspect_ratio_that_is_not_a_number_is_none) {
+    Harness h;
+    Recorder r;
+    auto receiver = NdiReceiver::create(h.runtime, optionsFor("CAM (1)"), r);
+    for (const auto& [said, kept] : {std::pair{1.5f, 1.5f}, std::pair{std::nanf(""), 0.0f}, std::pair{HUGE_VALF, 0.0f}}) {
+        const std::size_t before = r.frameCount();
+        FakeVideoFrame f;
+        f.aspect = said;
+        h.fake->pushVideo(f);
+        REQUIRE(eventually([&] { return r.frameCount() == before + 1; }));
+        std::lock_guard lock(r.mutex);
+        CHECK_EQ(r.frames.back().pictureAspect, kept);
+    }
+}
+
 TEST(audio_and_metadata_are_delivered_and_checked) {
     Harness h;
     Recorder r;
@@ -374,11 +390,61 @@ TEST(health_tally_and_ptz) {
     CHECK(receiver->setTally(true, false));
     CHECK(h.fake->tally() == std::pair(true, false));
     CHECK(receiver->sendPtz({PtzCommand::Kind::PanTiltSpeed, 5, -0.5f, 0}));
+    CHECK(receiver->sendPtz({PtzCommand::Kind::ZoomSpeed, 0.25f}));
+    CHECK(receiver->sendPtz({PtzCommand::Kind::FocusSpeed, -7}));
+    CHECK(receiver->sendPtz({PtzCommand::Kind::AutoFocus}));
+    CHECK(receiver->sendPtz({PtzCommand::Kind::StorePreset, 0, 0, -3}));
     CHECK(receiver->sendPtz({PtzCommand::Kind::RecallPreset, 1, 0, 500}));
-    CHECK(!receiver->sendPtz({PtzCommand::Kind::AutoFocus}));  // This runtime does not have the entry point.
-    REQUIRE(h.fake->ptzLog().size() == 2);
-    CHECK_EQ(h.fake->ptzLog()[0], std::string("panTilt 1.000000 -0.500000"));
-    CHECK_EQ(h.fake->ptzLog()[1], std::string("recall 99 1.000000"));
+    CHECK(receiver->sendPtz({PtzCommand::Kind::AutoWhiteBalance}));
+    CHECK(receiver->sendPtz({PtzCommand::Kind::AutoExposure}));
+    const std::vector<std::string> expected = {"panTilt 1.000000 -0.500000", "zoom 0.250000", "focus -1.000000", "autoFocus", "store 0", "recall 99 1.000000", "autoWhiteBalance", "autoExposure"};
+    CHECK(h.fake->ptzLog() == expected);
+    // Not every runtime has all of these entry points.
+    const_cast<NdiApi&>(h.runtime->api()).recv_ptz_auto_focus = nullptr;
+    CHECK(!receiver->sendPtz({PtzCommand::Kind::AutoFocus}));
+    CHECK(h.fake->ptzLog() == expected);
+}
+
+TEST(every_format_is_recognised_by_its_code) {
+    Harness h;
+    Recorder r;
+    auto receiver = NdiReceiver::create(h.runtime, optionsFor("CAM (1)"), r);
+    h.fake->setConnected(true);
+    for (int i = 0; i <= static_cast<int>(PixelFormat::NB4G); ++i) {
+        const auto format = static_cast<PixelFormat>(i);
+        const std::string code = toString(format);  // The four letters are the code.
+        REQUIRE(code.size() == 4);
+        FakeVideoFrame frame;
+        frame.fourCC = 0;
+        for (std::size_t k = 0; k < 4; ++k) frame.fourCC |= static_cast<uint32_t>(static_cast<unsigned char>(code[k])) << (8 * k);
+        frame.stride = tightStride(format, frame.width);
+        h.fake->pushVideo(frame);
+        REQUIRE(eventually([&] { return r.frameCount() == static_cast<std::size_t>(i) + 1; }));
+        std::lock_guard lock(r.mutex);
+        const bool right = r.frames.back().format.pixel == format;
+        if (!right) std::printf("    %s became %s\n", code.c_str(), toString(r.frames.back().format.pixel));
+        CHECK(right);
+    }
+    r.frames.clear();
+}
+
+TEST(cameras_can_only_offer_web_pages) {
+    Harness h;
+    Recorder r;
+    auto receiver = NdiReceiver::create(h.runtime, optionsFor("CAM (1)"), r);
+    const auto offered = [&](const std::string& address) {
+        h.fake->setWebControl(address);
+        return eventually([&] { return receiver->health().webControlUrl == address; }, 300);
+    };
+    CHECK(offered("http://192.0.2.1:8080/setup"));
+    CHECK(offered("HTTPS://camera.example/"));
+    CHECK(offered("http://camera.example/" + std::string(1000, 'x')));
+    for (const std::string& address : std::vector<std::string>{"file:///sdcard/x.html", "tel:112", "intent://x#Intent;end", "javascript:alert(1)", "//camera.example/", "http",
+                                                               "https:", "http://camera.example/" + std::string(1'000'000, 'x')}) {
+        CHECK(!offered(address));
+        CHECK_EQ(receiver->health().webControlUrl, std::string());
+        CHECK(offered("http://camera.example/"));
+    }
 }
 
 TEST(receivers_can_be_replaced_rapidly_under_load) {

@@ -6,6 +6,10 @@
 namespace lp {
 namespace {
 
+// More than any sender has to say. Whoever sends more should not be able to keep us busy with it.
+constexpr std::size_t kLongestText = 1 << 20;
+constexpr std::size_t kLongestEntity = 11;  // Such as "&#x010FFFF;".
+
 bool isSpace(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
 
 bool isNameChar(char c) {
@@ -60,12 +64,12 @@ std::string decodeEntities(std::string_view text) {
             out += text[i++];
             continue;
         }
-        const std::size_t end = text.find(';', i);
-        if (end == std::string_view::npos || end - i > 10) {
+        const std::size_t length = text.substr(i, kLongestEntity).find(';');
+        if (length == std::string_view::npos) {
             out += text[i++];  // A stray ampersand: common in hand-written metadata, keep it literally.
             continue;
         }
-        const std::string_view entity = text.substr(i + 1, end - i - 1);
+        const std::string_view entity = text.substr(i + 1, length - 1);
         uint32_t cp = 0;
         if (entity == "amp") out += '&';
         else if (entity == "lt") out += '<';
@@ -73,8 +77,8 @@ std::string decodeEntities(std::string_view text) {
         else if (entity == "quot") out += '"';
         else if (entity == "apos") out += '\'';
         else if (!entity.empty() && entity[0] == '#' && parseCharacterReference(entity.substr(1), cp)) appendUtf8(out, cp);
-        else out.append(text.substr(i, end - i + 1));
-        i = end + 1;
+        else out.append(text.substr(i, length + 1));
+        i += length + 1;
     }
     return out;
 }
@@ -104,6 +108,7 @@ std::string XmlElement::get(std::string_view attribute, std::string_view fallbac
 }
 
 void scanXml(std::string_view xml, const std::function<bool(const XmlElement&)>& visit) {
+    xml = xml.substr(0, kLongestText);
     std::size_t i = 0;
     while (i < xml.size()) {
         i = xml.find('<', i);

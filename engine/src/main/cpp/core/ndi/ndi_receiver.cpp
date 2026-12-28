@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <utility>
 
@@ -70,6 +71,18 @@ std::optional<FieldMode> toFieldMode(NDIlib_frame_format_type_e type) {
         case NDIlib_frame_format_type_field_1: return FieldMode::Field1;
         default: return std::nullopt;
     }
+}
+
+/// Whether a browser is what opens this address. Senders must not be able to have anything else started.
+bool isWebAddress(std::string_view url) {
+    constexpr std::size_t kLongest = 2000;  // More than that is good for nothing, and Android cannot pass on just any length.
+    const std::size_t end = url.find("://");
+    if (end == std::string_view::npos || url.size() > kLongest) return false;
+    std::string scheme(url.substr(0, end));
+    for (char& c : scheme) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return scheme == "http" || scheme == "https";
 }
 
 void sendMetadata(const ReceiverHandle& handle, std::string xml) {
@@ -213,7 +226,8 @@ std::optional<VideoFrame> NdiReceiver::wrap(const NDIlib_video_frame_v2_t& raw, 
             frame.planes = *planes;
             frame.color = resolveColor(raw.p_metadata, arrivalNs, frame.colorFromMetadata);
             frame.rate = {raw.frame_rate_N, raw.frame_rate_D};
-            frame.pictureAspect = raw.picture_aspect_ratio;
+            // Not a number is never equal to itself, so the format would seem to change with every frame.
+            frame.pictureAspect = std::isfinite(raw.picture_aspect_ratio) ? raw.picture_aspect_ratio : 0;
             frame.timecode100ns = raw.timecode;
             frame.timestamp100ns = raw.timestamp;
             frame.arrivalNs = arrivalNs;
@@ -261,21 +275,22 @@ void NdiReceiver::runAudio() {
             handleOtherFrameType(type, audioWorker_);
             continue;
         }
-        AudioBlock block;
-        block.sampleRate = raw.sample_rate;
-        block.channels = raw.no_channels;
-        block.samples = raw.no_samples;
-        block.data = raw.p_data;
-        block.channelStrideBytes = raw.channel_stride_in_bytes ? raw.channel_stride_in_bytes
-                                                               : raw.no_samples * static_cast<int>(sizeof(float));
-        block.timecode100ns = raw.timecode;
-        block.timestamp100ns = raw.timestamp;
-        block.arrivalNs = nowNs();
-        const bool valid = raw.FourCC == NDIlib_FourCC_audio_type_FLTP && raw.p_data && raw.sample_rate >= 8000 &&
-                           raw.sample_rate <= 384000 && raw.no_channels > 0 && raw.no_channels <= 256 &&
-                           raw.no_samples > 0 && raw.no_samples <= 1 << 20 &&
-                           block.channelStrideBytes >= raw.no_samples * static_cast<int>(sizeof(float));
-        if (valid) listener_.onAudioBlock(block);
+        const bool plausible = raw.FourCC == NDIlib_FourCC_audio_type_FLTP && raw.p_data && raw.sample_rate >= 8000 &&
+                               raw.sample_rate <= 384000 && raw.no_channels > 0 && raw.no_channels <= 256 &&
+                               raw.no_samples > 0 && raw.no_samples <= 1 << 20;
+        if (plausible) {
+            const int tight = raw.no_samples * static_cast<int>(sizeof(float));
+            AudioBlock block;
+            block.sampleRate = raw.sample_rate;
+            block.channels = raw.no_channels;
+            block.samples = raw.no_samples;
+            block.data = raw.p_data;
+            block.channelStrideBytes = raw.channel_stride_in_bytes ? raw.channel_stride_in_bytes : tight;
+            block.timecode100ns = raw.timecode;
+            block.timestamp100ns = raw.timestamp;
+            block.arrivalNs = nowNs();
+            if (block.channelStrideBytes >= tight) listener_.onAudioBlock(block);
+        }
         api.recv_free_audio_v3(handle_->get(), &raw);
     }
 }
@@ -288,7 +303,7 @@ void NdiReceiver::runMetadata() {
             std::string url;
             if (api.recv_get_web_control) {
                 if (const char* text = api.recv_get_web_control(handle_->get())) {
-                    url = text;
+                    if (isWebAddress(text)) url = text;
                     api.recv_free_string(handle_->get(), text);
                 }
             }

@@ -87,7 +87,7 @@ public:
         video_.clear();
         audio_.clear();
         metadata_.clear();
-        receiversCreated_ = 0;
+        receiversCreated_ = findersCreated_ = 0;
         captureCalls_ = 0;
         misuse_.clear();
         last_ = {};
@@ -110,6 +110,7 @@ public:
     }
     void setConnected(bool c) override { changeStatus(connected_, c); }
     void setPtzSupported(bool p) override { changeStatus(ptz_, p); }
+    void setWebControl(const std::string& address) override { changeStatus(webControl_, address); }
     void setBroken(bool b) override {
         std::lock_guard lock(mutex_);
         broken_ = b;
@@ -152,6 +153,7 @@ public:
     }
     std::string lastDiscoveryServer() const override { return get([&] { return lastServer_; }); }
     int receiversCreated() const override { return get([&] { return receiversCreated_; }); }
+    int findersCreated() const override { return get([&] { return findersCreated_; }); }
     int64_t captureCalls() const override { return get([&] { return captureCalls_; }); }
     int pendingVideo() const override { return get([&] { return static_cast<int>(video_.size()); }); }
     int pendingAudio() const override { return get([&] { return static_cast<int>(audio_.size()); }); }
@@ -178,6 +180,7 @@ public:
         auto finder = std::make_unique<Finder>();
         auto* raw = finder.get();
         finders_[raw] = std::move(finder);
+        ++findersCreated_;
         return reinterpret_cast<NDIlib_find_instance_t>(raw);
     }
 
@@ -335,9 +338,10 @@ public:
     bool ptzSupported() { return get([&] { return ptz_; }); }
 
     const char* webControl() {
-        char* text = new char[32];
-        std::strcpy(text, "http://camera.example/");
         std::lock_guard lock(mutex_);
+        if (webControl_.empty()) return nullptr;
+        char* text = new char[webControl_.size() + 1];
+        std::strcpy(text, webControl_.c_str());
         strings_.insert(text);
         return text;
     }
@@ -348,7 +352,8 @@ public:
     }
 
 private:
-    void changeStatus(bool& target, bool value) {
+    template <class T>
+    void changeStatus(T& target, const T& value) {
         std::lock_guard lock(mutex_);
         target = value;
         ++statusVersion_;
@@ -380,7 +385,7 @@ private:
         video_.pop_front();
         const auto fourCC = f.fourCC ? static_cast<NDIlib_FourCC_video_type_e>(f.fourCC) : NDIlib_FourCC_video_type_UYVY;
         const int stride = f.stride > 0 ? f.stride : static_cast<int>(static_cast<unsigned>(f.width) * 2);  // May wrap: some tests want that.
-        const bool sane = f.width > 0 && f.height > 0 && f.width <= 8192 && f.height <= 8192 && stride > 0;
+        const bool sane = f.width > 0 && f.height > 0 && f.width <= 16384 && f.height <= 16384 && stride > 0 && stride <= 16384 * 8;
         // Formats with extra planes need more than stride * height; four times is enough for all of them.
         const std::size_t bytes = sane ? static_cast<std::size_t>(stride) * static_cast<std::size_t>(f.height) * 4 : 16;
         uint8_t* data = lend(p, bytes, f.metadata);
@@ -391,7 +396,7 @@ private:
         v.FourCC = fourCC;
         v.frame_rate_N = f.rateN;
         v.frame_rate_D = f.rateD;
-        v.picture_aspect_ratio = f.height > 0 ? static_cast<float>(f.width) / static_cast<float>(f.height) : 0;
+        v.picture_aspect_ratio = f.aspect.value_or(f.height > 0 ? static_cast<float>(f.width) / static_cast<float>(f.height) : 0);
         v.frame_format_type = static_cast<NDIlib_frame_format_type_e>(f.frameFormatType);
         v.timecode = f.timestamp;
         v.timestamp = f.timestamp;
@@ -410,7 +415,8 @@ private:
     NDIlib_frame_type_e lendAudio(NDIlib_recv_instance_t p, NDIlib_audio_frame_v3_t& a) {
         const PendingAudio f = audio_.front();
         audio_.pop_front();
-        const std::size_t samples = static_cast<std::size_t>(f.samples) * static_cast<std::size_t>(f.channels);
+        const bool sane = f.samples > 0 && f.samples <= 1 << 20 && f.channels > 0 && f.channels <= 1000;
+        const std::size_t samples = sane ? static_cast<std::size_t>(f.samples) * static_cast<std::size_t>(f.channels) : 0;
         uint8_t* data = lend(p, samples * sizeof(float), {});
         for (std::size_t i = 0; i < samples; ++i) std::memcpy(data + i * sizeof(float), &f.value, sizeof(float));
         a = {};
@@ -419,7 +425,7 @@ private:
         a.no_samples = f.samples;
         a.FourCC = NDIlib_FourCC_audio_type_FLTP;
         a.p_data = data;
-        a.channel_stride_in_bytes = f.samples * static_cast<int>(sizeof(float));
+        a.channel_stride_in_bytes = sane ? f.samples * static_cast<int>(sizeof(float)) : 0;
         return NDIlib_frame_type_audio;
     }
 
@@ -442,6 +448,7 @@ private:
     bool connected_ = false, ptz_ = false, broken_ = false, initializeFails_ = false;
     int finderFailures_ = 0, receiverFailures_ = 0, queuedVideo_ = 0;
     int64_t droppedVideo_ = 0, totalVideo_ = 0, totalAudio_ = 0;
+    std::string webControl_ = "http://camera.example/";
     std::deque<FakeVideoFrame> video_;
     std::deque<PendingAudio> audio_;
     std::deque<PendingMetadata> metadata_;
@@ -453,7 +460,7 @@ private:
     std::map<NDIlib_recv_advertiser_instance_t, std::unique_ptr<Advertiser>> advertisers_;
     std::string lastServer_;
     std::string version_ = "NDI SDK FAKE 00:00:00 Jan 1 2026 6.4.0.0";
-    int receiversCreated_ = 0;
+    int receiversCreated_ = 0, findersCreated_ = 0;
     int64_t captureCalls_ = 0;
     std::vector<std::string> misuse_;
     FakeReceiverSettings last_;
@@ -535,6 +542,15 @@ FAKE_EXPORT bool NDIlib_recv_ptz_pan_tilt_speed(NDIlib_recv_instance_t p, float 
 }
 FAKE_EXPORT bool NDIlib_recv_ptz_zoom_speed(NDIlib_recv_instance_t p, float x) {
     return fake().ptz(p, "zoom " + std::to_string(x));
+}
+FAKE_EXPORT bool NDIlib_recv_ptz_focus_speed(NDIlib_recv_instance_t p, float x) {
+    return fake().ptz(p, "focus " + std::to_string(x));
+}
+FAKE_EXPORT bool NDIlib_recv_ptz_auto_focus(NDIlib_recv_instance_t p) { return fake().ptz(p, "autoFocus"); }
+FAKE_EXPORT bool NDIlib_recv_ptz_white_balance_auto(NDIlib_recv_instance_t p) { return fake().ptz(p, "autoWhiteBalance"); }
+FAKE_EXPORT bool NDIlib_recv_ptz_exposure_auto(NDIlib_recv_instance_t p) { return fake().ptz(p, "autoExposure"); }
+FAKE_EXPORT bool NDIlib_recv_ptz_store_preset(NDIlib_recv_instance_t p, int n) {
+    return fake().ptz(p, "store " + std::to_string(n));
 }
 FAKE_EXPORT bool NDIlib_recv_ptz_recall_preset(NDIlib_recv_instance_t p, int n, float speed) {
     return fake().ptz(p, "recall " + std::to_string(n) + " " + std::to_string(speed));

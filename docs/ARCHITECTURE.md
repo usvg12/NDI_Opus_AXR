@@ -44,6 +44,11 @@ Three ideas decide most questions:
 Waiting is done inside the NDI library with a timeout of 100 ms, never by polling. A video frame is not copied: it keeps the
 receiver alive until the engine gives it back, whatever order things are shut down in (`ReceiverHandle`).
 
+Anyone on the network can be a sender, so nothing it says is taken for granted. Sizes, strides, rates, time stamps and
+sound formats are checked before anything calculates with them, and a frame that does not add up goes back untouched. Text
+is read in a time that depends on nothing but its length. A source can offer the web page with its settings, but nothing
+else that Android would open.
+
 What is asked for matters. `best` delivers 16 bits wherever the source has them, and 8 bits otherwise; from NDI 6.4,
 `best_444` also keeps the full colour detail of 4:4:4 sources. `fastest` is always 8 bits and half the memory traffic. The
 automatic setting starts with the best and changes to the fastest if frames get lost *because this device is too slow*.
@@ -94,7 +99,9 @@ What NDI documents and what it does differ, so this was measured with the genuin
   blue is almost 7 % too weak. This is one reason to do that conversion here.
 - Transparency is full range and not premultiplied.
 - Interlaced sources arrive as two separate half-height fields within less than a millisecond, the second stamped a whole
-  frame later. Lines can be padded.
+  frame later.
+- Odd widths and heights are rounded down to even ones, and pictures less than two pixels wide or high do not arrive at all.
+  Lines are padded to multiples of 32 bytes.
 
 PQ and HLG sources get a 10-bit surface of their own kind and are passed on unchanged. Where only PQ is possible, HLG is
 converted to it. If the surface cannot be HDR, or the user does not want it, highlights are rolled off towards 203 nits, the

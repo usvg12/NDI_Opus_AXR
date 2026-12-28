@@ -4,6 +4,7 @@
 #include <cstring>
 #include <functional>
 #include <random>
+#include <string_view>
 #include <vector>
 
 #include "core/base/clock.h"
@@ -115,9 +116,10 @@ TEST(plane_layouts_follow_the_ndi_documentation) {
 TEST(tight_strides_fit_and_nothing_less_does) {
     for (int i = 0; i <= static_cast<int>(PixelFormat::NB4G); ++i) {
         const auto pixel = static_cast<PixelFormat>(i);
-        for (int width : {2, 64, 1366, 1920, 1921, kMaxFrameDimension}) {
+        for (int width : {1, 2, 64, 1366, 1920, 1921, kMaxFrameDimension}) {
             const int stride = tightStride(pixel, width);
-            CHECK(describePlanes({pixel, width, 8, stride, FieldMode::Progressive}).has_value());
+            const bool halfPair = width % 2 == 1 && std::string_view(samplingOf(pixel)).starts_with("4:2:");
+            CHECK_EQ(describePlanes({pixel, width, 8, stride, FieldMode::Progressive}).has_value(), !halfPair);
             CHECK(!describePlanes({pixel, width, 8, stride - 1, FieldMode::Progressive}).has_value());
         }
         for (int width : {0, -4, kMaxFrameDimension + 1, 1 << 30}) CHECK_EQ(tightStride(pixel, width), 0);
@@ -531,4 +533,7 @@ TEST(eye_aspect_distinguishes_full_from_squeezed) {
     CHECK_NEAR(eyeAspectRatio(1920, 1080, 0, StereoLayout::TopBottom), 16.0 / 9, 1e-3);
     CHECK_NEAR(eyeAspectRatio(720, 576, 16.0f / 9, StereoLayout::Mono), 16.0 / 9, 1e-3);
     CHECK_NEAR(eyeAspectRatio(0, 0, 0, StereoLayout::Mono), 16.0 / 9, 1e-3);
+    CHECK_NEAR(eyeAspectRatio(3840, 48, 0, StereoLayout::Mono), 80, 1e-3);  // A strip of LEDs.
+    CHECK_NEAR(eyeAspectRatio(16384, 1, 0, StereoLayout::Mono), 200, 1e-3);
+    CHECK_NEAR(eyeAspectRatio(1, 16384, 0, StereoLayout::Mono), 1.0 / 200, 1e-6);
 }
