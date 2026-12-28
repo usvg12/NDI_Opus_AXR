@@ -62,6 +62,7 @@ add_library(lp_core STATIC
   core/base/json.cpp
   core/base/log.cpp
   core/base/parallel_copy.cpp
+  core/base/unicode.cpp
   core/base/worker.cpp
   core/engine/engine.cpp
   core/engine/player.cpp
@@ -94,8 +95,8 @@ target_link_libraries(lp_core PUBLIC lp_ndi_headers Threads::Threads ${CMAKE_DL_
 set_source_files_properties(core/audio/audio_pipeline.cpp PROPERTIES COMPILE_OPTIONS "-O3")
 
 if(ANDROID)
-  add_library(lumaport_engine SHARED android/jni_bridge.cpp)
-  target_link_libraries(lumaport_engine PRIVATE lp_core lp_options android log)
+  add_library(lumaport_engine SHARED jni/jni_bridge.cpp android/platform_android.cpp)
+  target_link_libraries(lumaport_engine PRIVATE lp_core lp_options aaudio android log nativewindow)
 else()
   enable_testing()
   add_subdirectory(tests)

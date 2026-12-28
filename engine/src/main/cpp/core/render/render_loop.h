@@ -75,6 +75,7 @@ public:
     /// and may be destroyed.
     void setWindow(std::shared_ptr<PresentationWindow> window);
     void setOptions(const RenderOptions& options);
+    RenderOptions options() const;
     /// How many display pixels one eye's picture covers; empty if not known.
     void setViewSize(EyeSize view);
 

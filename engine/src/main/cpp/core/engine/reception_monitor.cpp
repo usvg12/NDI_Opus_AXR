@@ -29,4 +29,13 @@ ReceptionMonitor::Verdict ReceptionMonitor::add(int64_t nowNs, int64_t total, in
     return losing ? Verdict::SlowNetwork : Verdict::Good;
 }
 
+const char* toString(ReceptionMonitor::Verdict verdict) {
+    switch (verdict) {
+        case ReceptionMonitor::Verdict::Good: return "good";
+        case ReceptionMonitor::Verdict::SlowDevice: return "slowDevice";
+        case ReceptionMonitor::Verdict::SlowNetwork: return "slowNetwork";
+    }
+    return "?";
+}
+
 }  // namespace lp

@@ -5,6 +5,7 @@
 
 #include "core/base/clock.h"
 #include "core/base/json.h"
+#include "core/base/unicode.h"
 #include "core/base/stats.h"
 #include "core/base/worker.h"
 #include "core/ndi/ndi_config.h"
@@ -130,4 +131,17 @@ TEST(worker_wakes_promptly_when_stopped) {
     w.stop();
     CHECK(nowNs() - start < 2 * kNsPerSec);
     w.stop();  // Harmless twice.
+}
+
+TEST(unicode_survives_the_trip_to_java_and_back) {
+    // The camera emoji needs a surrogate pair in UTF-16 and four bytes in UTF-8.
+    const std::string text = "Caf\xC3\xA9 \xE6\x9C\xAC \xF0\x9F\x8E\xA5";
+    const std::u16string units = utf8ToUtf16(text);
+    CHECK(units == u"Caf\u00E9 \u672C \xD83C\xDFA5");
+    CHECK_EQ(utf16ToUtf8(units), text);
+    // Damage is replaced, never passed on, and never swallows what follows it.
+    CHECK(utf8ToUtf16("a\xFF" "b\xC3") == u"a\uFFFD" u"b\uFFFD");
+    const char16_t lone[] = {u'a', 0xD83C, u'b', 0xDFA5};
+    CHECK_EQ(utf16ToUtf8(std::u16string_view(lone, 4)), "a\xEF\xBF\xBD" "b\xEF\xBF\xBD");
+    CHECK(utf8ToUtf16("").empty());
 }

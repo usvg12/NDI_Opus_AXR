@@ -147,6 +147,7 @@ TEST(engine_plays_a_source_from_discovery_to_surface) {
         CHECK(pump.sees("\"state\":\"idle\""));
         viewer->renderer().setWindow(nullptr);
         viewer.reset();
+        CHECK(pump.sees("\"viewers\":[]"));
         engine->setDiscovering(false);
         CHECK_EQ(ndi.fake->liveFinders(), 0);
         engine->setDiscovering(true);

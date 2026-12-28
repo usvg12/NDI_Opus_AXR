@@ -131,6 +131,11 @@ PlayerInfo Player::info() const {
     return info_;
 }
 
+PlaybackOptions Player::options() const {
+    std::lock_guard lock(mutex_);
+    return wanted_.options;
+}
+
 PlayerStats Player::stats() const {
     PlayerStats s;
     {

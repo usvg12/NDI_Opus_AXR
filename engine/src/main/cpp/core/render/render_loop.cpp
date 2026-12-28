@@ -61,6 +61,11 @@ void RenderLoop::setOptions(const RenderOptions& options) {
     wake_.notify_all();
 }
 
+RenderOptions RenderLoop::options() const {
+    std::lock_guard lock(mutex_);
+    return options_;
+}
+
 void RenderLoop::setViewSize(EyeSize view) {
     {
         std::lock_guard lock(mutex_);

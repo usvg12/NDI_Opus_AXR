@@ -1,28 +1,8 @@
 #include "core/base/json.h"
 
-namespace lp {
+#include "core/base/unicode.h"
 
-std::size_t utf8SequenceLength(std::string_view text) {
-    if (text.empty()) return 0;
-    const auto byte = [&](std::size_t i) { return static_cast<unsigned char>(text[i]); };
-    const auto continuation = [&](std::size_t i) { return i < text.size() && (byte(i) & 0xC0) == 0x80; };
-    const unsigned char lead = byte(0);
-    if (lead < 0x80) return 1;
-    if (lead >= 0xC2 && lead <= 0xDF) return continuation(1) ? 2 : 0;
-    if (lead >= 0xE0 && lead <= 0xEF) {
-        if (!continuation(1) || !continuation(2)) return 0;
-        if (lead == 0xE0 && byte(1) < 0xA0) return 0;  // Overlong.
-        if (lead == 0xED && byte(1) > 0x9F) return 0;  // Surrogate.
-        return 3;
-    }
-    if (lead >= 0xF0 && lead <= 0xF4) {
-        if (!continuation(1) || !continuation(2) || !continuation(3)) return 0;
-        if (lead == 0xF0 && byte(1) < 0x90) return 0;  // Overlong.
-        if (lead == 0xF4 && byte(1) > 0x8F) return 0;  // Beyond U+10FFFF.
-        return 4;
-    }
-    return 0;
-}
+namespace lp {
 
 void JsonWriter::quote(std::string_view text) {
     out_ += '"';

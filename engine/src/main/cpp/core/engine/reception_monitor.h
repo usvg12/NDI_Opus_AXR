@@ -29,4 +29,6 @@ private:
     double lossRatio_ = 0;
 };
 
+const char* toString(ReceptionMonitor::Verdict verdict);
+
 }  // namespace lp

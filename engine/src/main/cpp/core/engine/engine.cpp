@@ -148,7 +148,11 @@ std::shared_ptr<Viewer> Engine::createViewer() {
         std::lock_guard lock(mutex_);
         id = nextViewerId_++;
     }
-    auto viewer = std::make_shared<Viewer>(id, std::move(host), std::move(render), config_.audioRate);
+    // Its disappearance is news too, whoever lets go of it last.
+    const std::shared_ptr<Viewer> viewer(new Viewer(id, std::move(host), std::move(render), config_.audioRate), [weak](Viewer* v) {
+        delete v;
+        if (const auto engine = weak.lock()) engine->announce();
+    });
     {
         std::lock_guard lock(mutex_);
         std::erase_if(viewers_, [](const auto& w) { return w.expired(); });

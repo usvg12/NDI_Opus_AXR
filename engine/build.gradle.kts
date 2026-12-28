@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.android.library)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {
@@ -8,8 +9,57 @@ android {
     ndkVersion = "29.0.14206865"
     defaultConfig {
         minSdk = 34
+        consumerProguardFiles("consumer-rules.pro")
         externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_shared") } }
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "4.1.2" } }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            isReturnDefaultValues = true
+        }
+    }
+}
+
+dependencies {
+    api(libs.coroutines.core)
+    implementation(libs.serialization.json)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.truth)
+    testImplementation(libs.coroutines.test)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+}
+
+// Unit tests exercise the real engine, built for this computer from the same sources. It needs a C++20
+// compiler; everything else comes with the Android SDK. The app's tests use it too.
+val hostEngineDir = layout.buildDirectory.dir("host-engine")
+val buildHostEngine = tasks.register<Exec>("buildHostEngine") {
+    description = "Builds the native engine and a fake NDI library for this computer."
+    val sources = layout.projectDirectory.dir("src/main/cpp")
+    val cmake = androidComponents.sdkComponents.sdkDirectory.map { it.dir("cmake/4.1.2/bin") }
+    val ndk = androidComponents.sdkComponents.ndkDirectory
+    inputs.dir(sources).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(hostEngineDir)
+    val script = """
+        set -e
+        "${'$'}CMAKE_DIR/cmake" -S "${'$'}SOURCES" -B "${'$'}OUTPUT" -G Ninja -DCMAKE_MAKE_PROGRAM="${'$'}CMAKE_DIR/ninja"
+        "${'$'}CMAKE_DIR/cmake" --build "${'$'}OUTPUT" --target lumaport_engine fake_ndi
+    """.trimIndent()
+    commandLine("sh", "-c", script)
+    environment("SOURCES", sources.asFile.path)
+    environment("OUTPUT", hostEngineDir.get().asFile.path)
+    environment("CMAKE_DIR", cmake.get().asFile.path)
+    environment("ANDROID_NDK_HOME", ndk.get().asFile.path)
+}
+
+tasks.withType<Test>().configureEach {
+    dependsOn(buildHostEngine)
+    systemProperty("java.library.path", hostEngineDir.get().dir("tests").asFile.path)
+    systemProperty("lp.fakeNdi", hostEngineDir.get().file("tests/libfake_ndi.so").asFile.path)
+    environment("LP_FAKE_NDI_SOURCES", "STUDIO (Camera 1)=10.0.0.5:5961;OB VAN (Rig SBS)=10.0.0.6:5961")
+    // A native library belongs to one class loader, and Robolectric brings its own.
+    forkEvery = 1
 }

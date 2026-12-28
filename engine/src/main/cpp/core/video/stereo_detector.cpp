@@ -39,6 +39,33 @@ bool isWordChar(char c) {
 
 }  // namespace
 
+const char* toString(StereoLayout layout) {
+    switch (layout) {
+        case StereoLayout::Mono: return "mono";
+        case StereoLayout::SideBySide: return "sideBySide";
+        case StereoLayout::TopBottom: return "topBottom";
+    }
+    return "?";
+}
+
+const char* toString(Projection projection) {
+    switch (projection) {
+        case Projection::Flat: return "flat";
+        case Projection::Vr180: return "vr180";
+        case Projection::Vr360: return "vr360";
+    }
+    return "?";
+}
+
+const char* toString(ContentGuess::Reason reason) {
+    switch (reason) {
+        case ContentGuess::Reason::None: return "none";
+        case ContentGuess::Reason::Name: return "name";
+        case ContentGuess::Reason::Picture: return "picture";
+    }
+    return "?";
+}
+
 LumaThumbnail makeThumbnail(const VideoFrame& frame) {
     LumaThumbnail t;
     const int w = frame.format.width, h = frame.format.height;

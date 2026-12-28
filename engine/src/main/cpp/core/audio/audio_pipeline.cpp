@@ -151,6 +151,12 @@ void AudioPipeline::setChannels(ChannelSelection selection) {
                     std::memory_order_relaxed);
 }
 
+AudioPipeline::Settings AudioPipeline::settings() const {
+    const uint32_t packed = channels_.load(std::memory_order_relaxed);
+    return {volume_.load(std::memory_order_relaxed), muted_.load(std::memory_order_relaxed),
+            {static_cast<ChannelSelection::Mode>(packed & 0xFF), static_cast<int>(packed >> 8)}, reference_.load(std::memory_order_relaxed)};
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // Capture side
 

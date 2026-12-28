@@ -125,6 +125,7 @@ public:
 
     PlayerInfo info() const;
     PlayerStats stats() const;
+    PlaybackOptions options() const;
 
 private:
     // StreamListener; each on its own thread.

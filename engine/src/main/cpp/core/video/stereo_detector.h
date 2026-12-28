@@ -19,6 +19,10 @@ struct ContentGuess {
     bool operator==(const ContentGuess&) const = default;
 };
 
+const char* toString(StereoLayout layout);
+const char* toString(Projection projection);
+const char* toString(ContentGuess::Reason reason);
+
 /// A coarse luma image, cheap enough to take on the capture thread.
 struct LumaThumbnail {
     static constexpr int kWidth = 128;

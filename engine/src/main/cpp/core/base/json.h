@@ -88,7 +88,5 @@ private:
     bool afterKey_ = false;
 };
 
-/// Number of bytes in the valid UTF-8 sequence at the start of `text`, or 0 if it is malformed.
-std::size_t utf8SequenceLength(std::string_view text);
 
 }  // namespace lp

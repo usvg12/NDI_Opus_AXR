@@ -32,3 +32,12 @@ lp_add_test(test_render_loop test_render_loop.cpp gpu_harness.cpp)
 lp_add_test(test_engine test_engine.cpp gpu_harness.cpp)
 target_compile_definitions(test_engine PRIVATE LP_FAKE_NDI_PATH="$<TARGET_FILE:fake_ndi>")
 add_dependencies(test_engine fake_ndi)
+
+# The JNI library for this computer, so that the Kotlin side can be tested against the real engine
+# (see engine/build.gradle.kts).
+find_package(JNI QUIET COMPONENTS)
+if(JAVA_INCLUDE_PATH AND JAVA_INCLUDE_PATH2)
+  add_library(lumaport_engine SHARED ${CMAKE_SOURCE_DIR}/jni/jni_bridge.cpp jni_host/platform_host.cpp)
+  target_include_directories(lumaport_engine SYSTEM PRIVATE ${JAVA_INCLUDE_PATH} ${JAVA_INCLUDE_PATH2})
+  target_link_libraries(lumaport_engine PRIVATE lp_core lp_options)
+endif()

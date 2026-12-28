@@ -18,14 +18,6 @@ enum class ThreadRole {
     Audio,    ///< Audio capture (the output callback runs on the platform's own real-time thread).
 };
 
-/// Called on each engine thread as it starts and stops, so the platform layer can add the thread to a
-/// performance-hint session. Set once at start-up, before any thread exists.
-struct ThreadObserver {
-    std::function<void(ThreadRole, pid_t)> onStart;
-    std::function<void(ThreadRole, pid_t)> onStop;
-};
-void setThreadObserver(ThreadObserver observer);
-
 /// A named thread with a cooperative stop flag. Joins on destruction, so an owner can never outlive or be
 /// outlived by its loop.
 class Worker {

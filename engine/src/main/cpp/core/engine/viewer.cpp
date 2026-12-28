@@ -25,7 +25,21 @@ Viewer::Viewer(int id, Player::Host host, RenderLoop::Config render, int audioRa
     player_ = std::make_unique<Player>(std::move(host), static_cast<FrameSink&>(*this), audio_);
 }
 
-Viewer::~Viewer() = default;
+Viewer::~Viewer() {
+    setAudioSink(nullptr);  // It calls renderAudio().
+}
+
+void Viewer::renderAudio(float* out, int frames) {
+    const std::unique_lock lock(renderingAudio_, std::try_to_lock);
+    if (lock.owns_lock()) audio_.render(out, frames);
+    else std::fill_n(out, static_cast<std::size_t>(frames) * AudioPipeline::kOutputChannels, 0.0f);
+}
+
+void Viewer::setAudioSink(std::unique_ptr<AudioSink> sink) {
+    std::lock_guard lock(sinkMutex_);
+    sink_.reset();  // The old one stops before the new one is in place.
+    sink_ = std::move(sink);
+}
 
 void Viewer::submit(VideoFrame frame, int64_t dueNs) { renderer_->submit(std::move(frame), dueNs); }
 
@@ -56,8 +70,8 @@ void Viewer::describe(JsonWriter& json) const {
         json.field("primaries", toString(info.color.primaries)).field("hdr", info.color.isHdr());
         json.field("declared", info.colorFromMetadata);
         json.key("content").beginObject();
-        json.field("layout", static_cast<int>(info.content.layout)).field("projection", static_cast<int>(info.content.projection));
-        json.field("reason", static_cast<int>(info.content.reason)).endObject();
+        json.field("layout", toString(info.content.layout)).field("projection", toString(info.content.projection));
+        json.field("reason", toString(info.content.reason)).endObject();
         // How wide one eye's picture is relative to its height, for each way the frame might be packed.
         json.key("aspect").beginArray();
         for (const StereoLayout layout : {StereoLayout::Mono, StereoLayout::SideBySide, StereoLayout::TopBottom}) {
@@ -70,11 +84,44 @@ void Viewer::describe(JsonWriter& json) const {
     }
     json.field("onProgram", info.onProgram).field("onPreview", info.onPreview);
     json.field("ptz", info.ptz).field("webControl", info.webControlUrl);
-    json.field("reception", static_cast<int>(info.reception)).field("reducedPrecision", info.reducedPrecision);
+    json.field("reception", toString(info.reception)).field("reducedPrecision", info.reducedPrecision);
     json.endObject();
 }
 
+std::string Viewer::settingsJson() const {
+    const PlaybackOptions play = player_->options();
+    const RenderOptions render = renderer_->options();
+    const PictureSettings& p = render.picture;
+    const AudioPipeline::Settings a = audio_.settings();
+    const auto number = [](float f) { return static_cast<double>(f); };
+    JsonWriter json;
+    json.beginObject().key("playback").beginObject();
+    json.field("precision", static_cast<int>(play.precision)).field("preview", play.preview).field("audio", play.audio);
+    json.field("smooth", play.smooth).field("audioDelayMs", play.audioDelayMs);
+    json.field("tallyProgram", play.tallyProgram).field("tallyPreview", play.tallyPreview).endObject();
+    json.key("picture").beginObject();
+    json.field("matrix", p.matrix ? toString(*p.matrix) : "auto").field("fullRange", p.fullRange);
+    json.field("brightness", number(p.brightness)).field("contrast", number(p.contrast)).field("saturation", number(p.saturation));
+    json.field("gamma", number(p.gamma)).field("sharpness", number(p.sharpness)).field("deinterlace", p.deinterlace);
+    json.field("allowHdr", render.allowHdr).field("hdrPeakNits", number(p.hdrPeakNits));
+    json.field("layout", toString(p.layout)).field("swapEyes", p.swapEyes).endObject();
+    json.key("cutout").beginObject();
+    json.field("useAlpha", p.useAlpha).field("key", p.key);
+    json.key("color").beginArray().value(number(p.keyColor[0])).value(number(p.keyColor[1])).value(number(p.keyColor[2])).endArray();
+    json.field("similarity", number(p.keySimilarity)).field("smoothness", number(p.keySmoothness)).field("spill", number(p.keySpill)).endObject();
+    json.key("sound").beginObject();
+    json.field("volume", number(a.volume)).field("muted", a.muted).field("channelMode", static_cast<int>(a.channels.mode));
+    json.field("firstChannel", a.channels.first).field("reference", static_cast<int>(a.reference)).endObject();
+    json.endObject();
+    return json.str();
+}
+
 std::string Viewer::statsJson() {
+    AudioSink::Stats sink;
+    {
+        std::lock_guard lock(sinkMutex_);
+        if (sink_) sink = sink_->stats();
+    }
     const PlayerStats p = player_->stats();
     const RenderStats r = renderer_->stats();
     const AudioPipeline::Stats a = audio_.stats();
@@ -97,6 +144,8 @@ std::string Viewer::statsJson() {
     json.field("playing", a.playing).field("rate", a.sampleRate).field("channels", a.channels);
     json.field("bufferedMs", a.bufferedMs).field("marginMs", a.marginMs).field("ppm", a.correctionPpm);
     json.field("underruns", a.underruns).field("left", static_cast<double>(a.peakLeft)).field("right", static_cast<double>(a.peakRight));
+    json.field("direct", sink.running).field("outputMs", sink.latencyMs).field("outputUnderruns", sink.underruns);
+    json.field("outputPath", sink.path);
     json.endObject();
     json.endObject();
     return json.str();

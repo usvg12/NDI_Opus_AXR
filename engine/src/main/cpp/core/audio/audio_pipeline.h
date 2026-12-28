@@ -49,6 +49,8 @@ public:
     AudioPipeline(const AudioPipeline&) = delete;
     AudioPipeline& operator=(const AudioPipeline&) = delete;
 
+    int outputRate() const { return outputRate_; }
+
     void push(const AudioBlock& block);
 
     /// Fills `frames` interleaved stereo frames, with silence where there is nothing to play.
@@ -66,6 +68,14 @@ public:
     void setLevelReference(LevelReference reference) { reference_.store(reference, std::memory_order_relaxed); }
     /// Extra delay, to line sound up with video that is being held back.
     void setExtraDelayMs(double ms) { extraDelayMs_.store(static_cast<float>(ms), std::memory_order_relaxed); }
+
+    struct Settings {
+        float volume;
+        bool muted;
+        ChannelSelection channels;
+        LevelReference reference;
+    };
+    Settings settings() const;
 
     struct Stats {
         bool playing = false;

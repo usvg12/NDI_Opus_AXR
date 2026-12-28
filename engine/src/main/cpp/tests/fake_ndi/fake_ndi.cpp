@@ -2,12 +2,14 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <set>
+#include <sstream>
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
@@ -58,6 +60,16 @@ class Fake final : public FakeNdi {
     }
 
 public:
+    /// Tests in other languages have no way to call setSources(): "name=url;name=url" in LP_FAKE_NDI_SOURCES.
+    Fake() {
+        const char* list = std::getenv("LP_FAKE_NDI_SOURCES");
+        std::istringstream entries(list ? list : "");
+        for (std::string entry; std::getline(entries, entry, ';');) {
+            const auto split = entry.find('=');
+            if (split != std::string::npos) sources_.emplace_back(entry.substr(0, split), entry.substr(split + 1));
+        }
+    }
+
     void reset() override {
         std::lock_guard lock(mutex_);
         sources_.clear();
