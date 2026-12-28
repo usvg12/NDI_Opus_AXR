@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -39,6 +40,7 @@ public:
         std::string pipelineCachePath;  ///< Empty: do not persist.
         bool validation = false;
         bool presentation = true;       ///< False for off-screen rendering only.
+        std::function<void(Gpu&)> onDevice;  ///< For tests: called before anything is made with the device.
     };
 
     explicit Gpu(const Options& options);  ///< Throws GpuError.

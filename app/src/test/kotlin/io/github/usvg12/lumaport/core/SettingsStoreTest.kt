@@ -59,12 +59,25 @@ class SettingsStoreTest {
     }
 
     @Test fun `survives a damaged file, and one from another version`() {
-        for (damaged in listOf("", "{", "[]", "null", "\u0000\u0000", """{"screens":[{"widthDp":"wide"}]}""", """{"network":7}""")) {
+        for (damaged in listOf("", "{", "[]", "null", "\u0000\u0000", """{"screens":[{"sizeDp":"wide"}]}""", """{"network":7}""")) {
             file.writeText(damaged)
             assertThat(read()).isEqualTo(AppSettings())
         }
         file.writeText("""{"surroundings":"Underwater","newThing":{"a":1},"hideControls":false}""")
         assertThat(read()).isEqualTo(AppSettings(hideControls = false))
+    }
+
+    @Test fun `goes on when there is no room, and writes once there is`() = runBlocking<Unit> {
+        val obstacle = folder.newFile("folder")
+        fun open() = SettingsStore(obstacle.resolve("settings.json"), TestScope())
+        val store = open()
+        assertThat(store.settings.value).isEqualTo(AppSettings())
+        store.update { changed }
+        store.save()
+        assertThat(store.settings.value).isEqualTo(changed)
+        assertThat(obstacle.delete()).isTrue()
+        store.save()
+        assertThat(open().settings.value).isEqualTo(changed)
     }
 
     @Test fun `forgets the sources that have not been changed for longest`() {

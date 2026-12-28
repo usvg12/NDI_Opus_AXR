@@ -45,6 +45,7 @@ photo from a headset.*
 - Up to four screens. Move and resize each by hand; they can also come along when you walk.
 - Your room, your room dimmed, or complete darkness around them.
 - Moving to Home Space and back keeps the connection.
+- All panels follow the text size chosen in Android's settings, up to the largest.
 
 **For productions**
 - Tally in both directions: a red or green frame for sources that are on air or in preview, and the choice to report

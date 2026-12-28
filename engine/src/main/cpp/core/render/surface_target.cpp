@@ -75,12 +75,12 @@ void SurfaceTarget::destroyBuffers() {
     buffers_.clear();
 }
 
-SurfaceTarget::Choice SurfaceTarget::choose(const Wish& wish) const {
+SurfaceTarget::Choice SurfaceTarget::choose(const std::vector<VkSurfaceFormatKHR>& offered, bool colorSpaces, const Wish& wish) {
     const auto offers = [&](VkFormat format, VkColorSpaceKHR space) {
-        return std::any_of(formats_.begin(), formats_.end(), [&](const VkSurfaceFormatKHR& f) { return f.format == format && f.colorSpace == space; });
+        return std::any_of(offered.begin(), offered.end(), [&](const VkSurfaceFormatKHR& f) { return f.format == format && f.colorSpace == space; });
     };
     constexpr VkFormat kTen = VK_FORMAT_A2B10G10R10_UNORM_PACK32, kEight = VK_FORMAT_R8G8B8A8_UNORM;
-    if (gpu_.hasColorSpaces && !wish.alpha) {
+    if (colorSpaces && !wish.alpha) {
         // HDR needs ten bits, and two bits of alpha are not enough to cut anything out with.
         if (wish.transfer == Transfer::Hlg && offers(kTen, VK_COLOR_SPACE_HDR10_HLG_EXT)) {
             return {{kTen, VK_COLOR_SPACE_HDR10_HLG_EXT}, SurfaceEncoding::Hlg, 10};
@@ -89,7 +89,7 @@ SurfaceTarget::Choice SurfaceTarget::choose(const Wish& wish) const {
             return {{kTen, VK_COLOR_SPACE_HDR10_ST2084_EXT}, SurfaceEncoding::Hdr10, 10};
         }
     }
-    if (gpu_.hasColorSpaces && wish.primaries == Primaries::Bt2020) {
+    if (colorSpaces && wish.primaries == Primaries::Bt2020) {
         for (const auto& [format, bits] : {std::pair{kTen, 10}, {kEight, 8}}) {
             if (wish.alpha && format == kTen) continue;
             if (offers(format, VK_COLOR_SPACE_DISPLAY_P3_NONLINEAR_EXT)) {
@@ -101,12 +101,12 @@ SurfaceTarget::Choice SurfaceTarget::choose(const Wish& wish) const {
     if (!wish.alpha && offers(kTen, kSrgb)) return {{kTen, kSrgb}, SurfaceEncoding::Srgb, 10};
     if (offers(kEight, kSrgb)) return {{kEight, kSrgb}, SurfaceEncoding::Srgb, 8};
     if (offers(VK_FORMAT_B8G8R8A8_UNORM, kSrgb)) return {{VK_FORMAT_B8G8R8A8_UNORM, kSrgb}, SurfaceEncoding::Srgb, 8};
-    return {formats_.front(), SurfaceEncoding::Srgb, 8};
+    return {offered.front(), SurfaceEncoding::Srgb, 8};
 }
 
 void SurfaceTarget::configure(const Wish& wish) {
     if (swapchain_ && !outOfDate_ && wish == wish_) return;
-    const Choice choice = choose(wish);
+    const Choice choice = choose(formats_, gpu_.hasColorSpaces, wish);
     VkExtent2D extent = wish.extent;
     const uint32_t most = gpu_.properties.limits.maxImageDimension2D;
     extent.width = std::clamp(extent.width, 1u, most);

@@ -53,6 +53,7 @@ Gpu::Gpu(const Options& options) : pipelineCachePath_(options.pipelineCachePath)
         if (!vk.loadLibrary()) throw GpuError(VK_ERROR_INCOMPATIBLE_DRIVER, "Vulkan is not available");
         createInstance(options);
         createDevice(options);
+        if (options.onDevice) options.onDevice(*this);
         createPipelineCache();
         VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
         sampler.addressModeU = sampler.addressModeV = sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;

@@ -1,18 +1,27 @@
 package io.github.usvg12.lumaport.spatial
 
+import android.content.ClipboardManager
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.net.ConnectivityManager
+import android.net.LinkAddress
+import android.net.LinkProperties
+import android.net.wifi.WifiManager
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -23,6 +32,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.xr.arcore.testing.ArCoreTestRule
 import androidx.xr.compose.subspace.node.SubspaceSemanticsInfo
 import androidx.xr.compose.testing.onSubspaceNodeWithTag
@@ -59,17 +69,33 @@ import io.github.usvg12.lumaport.core.Surroundings
 import io.github.usvg12.lumaport.canRead
 import io.github.usvg12.lumaport.cutOffTexts
 import io.github.usvg12.lumaport.directionOf
+import io.github.usvg12.lumaport.engine.CutoutSettings
+import io.github.usvg12.lumaport.engine.NdiSource
+import io.github.usvg12.lumaport.engine.PictureSettings
+import io.github.usvg12.lumaport.engine.PlaybackSettings
 import io.github.usvg12.lumaport.engine.PlayerState
 import io.github.usvg12.lumaport.engine.Projection
+import io.github.usvg12.lumaport.engine.SoundSettings
 import io.github.usvg12.lumaport.engine.StereoLayout
 import io.github.usvg12.lumaport.ui.asName
 import io.github.usvg12.lumaport.ui.fieldOfView
 import io.github.usvg12.lumaport.until
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.float
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowNetwork
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 /** The app in Full Space, on a simulated headset with the real engine. */
 @RunWith(AndroidJUnit4::class)
@@ -114,8 +140,9 @@ class SpatialAppTest {
         compose.until("$source on a screen", { device.describe() }) { device.selected?.state?.value?.source?.channel == source }
     }
 
-    private fun choose(source: String) {
+    private fun choose(source: String, then: () -> Unit = {}) {
         open(source)
+        then()
         compose.until("a picture of $source", { device.describe() }) { device.hasPicture }
     }
 
@@ -163,6 +190,17 @@ class SpatialAppTest {
         compose.until("both eyes to be drawn") { device.selected!!.viewer.stats().surface.let { it.width > 3 * it.height } }
     }
 
+    @Test fun `shows every kind of 3D as such`() {
+        choose("Moving test picture")
+        press("Adjust")
+        press("3D")
+        for ((name, mode) in listOf("Top and bottom" to SurfaceEntity.StereoMode.TOP_BOTTOM, "Side by side" to SurfaceEntity.StereoMode.SIDE_BY_SIDE, "2D" to SurfaceEntity.StereoMode.MONO)) {
+            press(name)
+            compose.until(name) { picture().stereoMode == mode }
+            assertThat(isThere(hasText("Swap left and right"))).isEqualTo(name != "2D")
+        }
+    }
+
     @Test fun `puts a panorama all around the user`() {
         choose("Moving test picture")
         val screen = device.selected!!
@@ -176,8 +214,12 @@ class SpatialAppTest {
         assertThat(environment.preferredPassthroughOpacity).isEqualTo(0f)
         assertThat(environment.preferredSpatialEnvironment).isNotNull()
         assertThat(screen.soundPlace.value).isNull()
-        // Nobody can take hold of the world.
+        // Nobody can take hold of the world, nor say how large it is.
         assertThat(node("screen 0").components!!.filterIsInstance<MovableComponent>()).isEmpty()
+        press("Place")
+        assertThat(isThere(hasText("This picture is all around you", substring = true))).isTrue()
+        assertThat(isThere(hasContentDescription("Size"))).isFalse()
+        press("Close the panel")
 
         screen.change { it.copy(projection = Projection.Vr180, layout = StereoLayout.SideBySide) }
         compose.until("the hemisphere") { picture().shape is SurfaceEntity.Shape.Hemisphere && picture().stereoMode == SurfaceEntity.StereoMode.SIDE_BY_SIDE }
@@ -337,6 +379,18 @@ class SpatialAppTest {
         assertThat(scene.spatialAudioTrackTester.isCurrentPointSource(track, picture())).isTrue()
     }
 
+    @Test fun `sound can go straight to the speakers`() {
+        choose("Moving test picture")
+        press("Adjust")
+        press("Sound")
+        val viewer = device.selected!!.viewer
+        assertThat(viewer.stats().audio.direct).isFalse()
+        press("Directly")
+        compose.until("direct sound") { viewer.stats().audio.direct }
+        press("The screen")
+        compose.until("sound from the screen") { !viewer.stats().audio.direct }
+    }
+
     @Test fun `surroundings as the user wants them`() {
         choose("Moving test picture")
         press("Place")
@@ -469,6 +523,192 @@ class SpatialAppTest {
         compose.until("the preset", { device.ndi.cameraCommands.toString() }) { device.ndi.cameraCommands.last().startsWith("recall 3 ") }
     }
 
+    @Test fun `every control of a camera does what it says`() {
+        open("Camera 1")
+        device.ndi.startSending(camera = true)
+        compose.until("the camera") { device.hasPicture && device.selected!!.state.value.viewer.ptz }
+        press("Adjust")
+        press("Camera")
+        fun told(command: String) =
+            compose.until("the command to $command", { device.ndi.cameraCommands.toString() }) { device.ndi.cameraCommands.lastOrNull()?.startsWith(command) == true }
+        for ((label, command) in listOf("Zoom" to "zoom", "Focus" to "focus")) {
+            val slider = compose.onNode(hasContentDescription(label)).performScrollTo()
+            slider.performTouchInput {
+                down(center)
+                moveTo(centerRight)
+            }
+            told("$command 0.9")  // Nearly as fast as it goes, and only for as long as it is held.
+            slider.performTouchInput { up() }
+            told("$command 0.0")
+        }
+        for ((label, command) in listOf("Auto focus" to "autoFocus", "Auto exposure" to "autoExposure", "Auto white balance" to "autoWhiteBalance")) {
+            press(label)
+            told(command)
+        }
+        press("Store a position")
+        press("8")
+        told("store 7")
+        press("8")  // That was for once.
+        told("recall 7 1.0")
+    }
+
+    @Test fun `opens the web page that a source has for its settings`() {
+        open("Camera 1")
+        device.ndi.offerWebPage("HTTP://192.0.2.7/Setup")
+        device.ndi.startSending()  // Nothing that can be moved, but a converter for example.
+        compose.until("the page") { device.hasPicture && device.selected!!.state.value.viewer.webControl.isNotEmpty() }
+        press("Adjust")
+        assertThat(isThere(hasText("Camera"))).isFalse()
+        press("Signal")
+        press("Open the source’s own settings")
+        assertThat(shadowOf(compose.activity).nextStartedActivity.dataString).isEqualTo("http://192.0.2.7/Setup")
+
+        // Without a browser, nothing happens.
+        shadowOf(compose.activity.application).checkActivities(true)
+        press("Open the source’s own settings")
+        assertThat(shadowOf(compose.activity).nextStartedActivity).isNull()
+        assertThat(device.hasPicture).isTrue()
+    }
+
+    @Test fun `puts back what has been changed`() {
+        choose("Moving test picture")
+        fun settings() = device.selected!!.state.value.settings
+        fun move(label: String, value: Float) {
+            // The control bar has one for the volume, too, and comes before the panel.
+            compose.onAllNodes(hasContentDescription(label) and SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).onLast()
+                .performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { set -> check(set(value)) }
+            compose.waitForIdle()
+        }
+        press("Adjust")
+        assertThat(isThere(hasText("Reset all"))).isFalse()
+        move("Brightness", 0.2f)
+        move("Contrast", 1.5f)
+        assertThat(settings().picture).isEqualTo(PictureSettings(brightness = 0.2f, contrast = 1.5f))
+        compose.onAllNodes(hasText("Reset") and hasClickAction())[0].performScrollTo().performClick()
+        compose.waitForIdle()
+        assertThat(settings().picture).isEqualTo(PictureSettings(contrast = 1.5f))
+        // Which eye sees what belongs to another tab.
+        device.selected!!.change { it.copy(picture = it.picture.copy(swapEyes = true)) }
+        press("Reset all")
+        assertThat(settings().picture).isEqualTo(PictureSettings(swapEyes = true))
+        assertThat(isThere(hasText("Reset all"))).isFalse()
+
+        press("Cut-out")
+        press("Remove a colour")
+        move("How much of it", 0.5f)
+        press("Reset all")
+        assertThat(settings().cutout).isEqualTo(CutoutSettings())
+
+        press("Sound")
+        move("Volume", 0.5f)
+        move("Extra delay", 120f)
+        assertThat(settings().sound.volume).isEqualTo(0.5f)
+        assertThat(settings().playback.audioDelayMs).isEqualTo(120)
+        compose.onAllNodes(hasContentDescription("Volume") and hasStateDescription("50 %")).assertCountEquals(2)
+        press("Reset all")
+        assertThat(settings().sound).isEqualTo(SoundSettings())
+        assertThat(settings().playback).isEqualTo(PlaybackSettings())
+    }
+
+    @Test fun `copies a report with all that matters`() {
+        choose("Moving test picture")
+        compose.until("measurements") { device.selected!!.viewer.stats().surface.width > 0 }
+        press("Adjust")
+        press("Details")
+        press("Copy a report")
+        val clipboard = compose.activity.getSystemService(ClipboardManager::class.java)
+        compose.until("the report") { clipboard.hasPrimaryClip() }
+        val report = Json.parseToJsonElement(clipboard.primaryClip!!.getItemAt(0).text.toString()).jsonObject
+        fun JsonElement.at(vararg path: String) = path.fold(this) { element, key -> element.jsonObject.getValue(key) }
+        assertThat(report.at("app").jsonPrimitive.content).startsWith("LumaPort ")
+        assertThat(report.at("visible").jsonPrimitive.boolean).isTrue()
+        assertThat(report.at("engine", "runtime", "status").jsonPrimitive.content).isEqualTo("ok")
+        assertThat(report.at("engine", "sources").jsonArray.map { it.at("name").jsonPrimitive.content }).contains("STUDIO (Camera 1)")
+        val screen = report.at("screens").jsonArray.single()
+        assertThat(screen.at("sizeDp").jsonPrimitive.float).isEqualTo(1280f)
+        assertThat(screen.at("stats", "surface", "width").jsonPrimitive.int).isGreaterThan(0)
+        assertThat(screen.at("settings").jsonObject).isNotEmpty()
+    }
+
+    @Test fun `scripts can open a source`() {
+        compose.until("the sources") { device.receiver.engine.state.value.sources.size == 3 }
+        fun start(name: String, address: String? = null) {
+            val intent = Intent().putExtra(MainActivity.EXTRA_SOURCE, name).putExtra(MainActivity.EXTRA_ADDRESS, address)
+            compose.runOnUiThread { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(compose.activity, intent) }
+            compose.waitForIdle()
+        }
+        start(" ")
+        assertThat(device.screens).isEmpty()
+        start("STUDIO (Camera 1)", "127.0.0.1:5961")
+        val screen = device.selected!!
+        assertThat(screen.state.value.source).isEqualTo(NdiSource("STUDIO (Camera 1)", "127.0.0.1:5961"))
+        compose.until("a connection") { device.ndi.connections == 1 }
+        start("STUDIO (Camera 1)")  // As there is no picture, it is worth another try.
+        compose.until("another connection") { device.ndi.connections == 2 }
+        device.ndi.startSending()
+        compose.until("the picture") { device.hasPicture }
+
+        press("Sources")
+        press("Open Cut-out test picture on another screen")
+        compose.until("a second picture") { device.screens.size == 2 && device.hasPicture }
+        start("STUDIO (Camera 1)")  // It is there already.
+        assertThat(device.selected).isSameInstanceAs(screen)
+        assertThat(device.hasPicture).isTrue()
+        start("STUDIO (Camera 2)")
+        assertThat(device.screens.map { it.state.value.source.name }).containsExactly("STUDIO (Camera 2)", "Cut-out test picture")
+        compose.until("the picture") { device.hasPicture }
+    }
+
+    @Test fun `starts afresh on another network`() {
+        open("Camera 1")
+        compose.until("a connection") { device.ndi.connections == 1 }
+        val searches = device.ndi.searches
+        val connectivity = device.app.getSystemService(ConnectivityManager::class.java)
+        val callback = shadowOf(connectivity).networkCallbacks.single()
+        val network = ShadowNetwork.newInstance(7)
+        fun move(address: String) {
+            val properties = LinkProperties()
+            properties.setLinkAddresses(listOf(ReflectionHelpers.callConstructor(LinkAddress::class.java, ClassParameter.from(String::class.java, address))))
+            callback.onLinkPropertiesChanged(network, properties)
+        }
+        move("10.0.0.7/24")
+        device.pass(500)
+        assertThat(device.ndi.searches).isEqualTo(searches)  // More may follow at once.
+        move("10.0.0.8/24")
+        device.pass(1000)
+        // Long before it would have tried again by itself.
+        compose.until("another connection", seconds = 3) { device.ndi.connections == 2 }
+        assertThat(device.ndi.searches).isEqualTo(searches + 1)
+
+        move("10.0.0.8/24")  // That is nothing new.
+        callback.onLost(network)
+        device.pass(1000)
+        compose.waitForIdle()
+        assertThat(device.ndi.searches).isEqualTo(searches + 1)
+        move("10.0.0.8/24")
+        device.pass(1000)
+        compose.until("yet another connection", seconds = 3) { device.ndi.connections == 3 }
+    }
+
+    @Test fun `leaves the network alone while nobody can see the app`() {
+        choose("Camera 1") { device.ndi.startSending() }
+        val wifi = shadowOf(device.app.getSystemService(WifiManager::class.java))
+        assertThat(device.ndi.searching).isTrue()
+        assertThat(wifi.activeLockCount).isEqualTo(2)
+        val scenario = compose.activityRule.scenario
+        scenario.moveToState(Lifecycle.State.CREATED)
+        device.pass(2500)  // Going from one space to another takes a moment, too.
+        assertThat(device.ndi.connected).isEqualTo(1)
+        assertThat(device.ndi.searching).isTrue()
+        device.passUntil("silence") { device.ndi.connected == 0 && !device.ndi.searching && wifi.activeLockCount == 0 }
+        assertThat(device.selected!!.state.value.viewer.state).isEqualTo(PlayerState.Paused)
+
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.until("the picture", { device.describe() }) { device.hasPicture && device.selected!!.state.value.viewer.state == PlayerState.Live }
+        assertThat(device.ndi.searching).isTrue()
+        assertThat(wifi.activeLockCount).isEqualTo(2)
+    }
+
     @Test fun `brings the screens back to where they were`() {
         choose("Moving test picture")
         val start = node("screen 0").poseInRoot
@@ -511,14 +751,16 @@ class SpatialAppTest {
         pauseTracking()
     }
 
-    /** The simulated tracking only survives the end of a test if it has been paused before. */
     @Test
     @Config(qualifiers = "ar-rEG-ldrtl")
     fun `English stays English in Arabic surroundings`() {
         choose("Moving test picture")
         press("Adjust")
         press("Sound")
-        for (text in listOf("1920 × 1080p60", "2 channels, 48 kHz")) assertThat(compose.directionOf(text)).isEqualTo(LayoutDirection.Ltr)
+        for (text in listOf("1920 × 1080p60", "2 channels, 48 kHz")) {
+            compose.until("the words \"$text\"") { compose.directionOf(text) != null }
+            assertThat(compose.directionOf(text)).isEqualTo(LayoutDirection.Ltr)
+        }
     }
 
     @Test fun `everything has the room it needs`() = checkThatEverythingFits()
@@ -532,9 +774,11 @@ class SpatialAppTest {
         press("Settings")
         check("Settings")
         press("Close the panel")
+        open("Camera 1")
+        assertThat(isThere("message")).isTrue()
+        check("Connecting")
         device.ndi.startSending(camera = true)
-        choose("Camera 1")
-        compose.until("the camera") { device.selected!!.state.value.viewer.ptz }
+        compose.until("the camera") { device.hasPicture && device.selected!!.state.value.viewer.ptz }
         val controls = listOf("Sources", "Adjust", "Place", "Home Space", "Close")
         for (label in controls) {
             val button = compose.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode()
@@ -551,8 +795,17 @@ class SpatialAppTest {
             press(panel)
             check(panel)
         }
+        press("Open 3D test picture on another screen")
+        compose.until("the name of the other screen") { device.hasPicture && isThere("name") }
+        assertThat(compose.canRead("Camera 1")).isTrue()
+        check("Two screens")
+        device.ndi.stopSending()
+        compose.until("the note") { isThere("notice") }
+        assertThat(compose.canRead("Reconnecting to Camera 1")).isTrue()
+        check("Reconnecting")
     }
 
+    /** The simulated tracking only survives the end of a test if it has been paused before. */
     private fun pauseTracking() {
         compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         compose.waitForIdle()

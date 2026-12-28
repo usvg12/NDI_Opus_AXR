@@ -161,8 +161,8 @@
     <string name="preview_detail">Asks the source for a small preview picture. For slow networks.</string>
     <string name="smooth">Smooth motion</string>
     <string name="smooth_detail">Evens out irregular arrival at the cost of a little delay.</string>
-    <string name="tally">Tally</string>
     <string name="web_control">Open the source’s own settings</string>
+    <string name="tally">Tally</string>
     <string name="tally_detail">Tell the source that it is being watched, for instance to turn on the light of a camera.</string>
     <string name="tally_program">Report as on air</string>
     <string name="tally_preview">Report as in preview</string>

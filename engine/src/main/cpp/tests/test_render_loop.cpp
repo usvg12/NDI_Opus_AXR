@@ -2,6 +2,8 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -121,6 +123,53 @@ struct NoValidationErrors {
 };
 
 }  // namespace
+
+// ---------------------------------------------------------------------------------------------------------
+// Kind of surface
+
+TEST(surfaces_suit_the_picture) {
+    constexpr VkFormat kTen = VK_FORMAT_A2B10G10R10_UNORM_PACK32, kEight = VK_FORMAT_R8G8B8A8_UNORM, kSwapped = VK_FORMAT_B8G8R8A8_UNORM;
+    constexpr VkColorSpaceKHR kSrgb = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, kP3 = VK_COLOR_SPACE_DISPLAY_P3_NONLINEAR_EXT,
+                              kPq = VK_COLOR_SPACE_HDR10_ST2084_EXT, kHlg = VK_COLOR_SPACE_HDR10_HLG_EXT;
+    struct Expected {
+        VkFormat format;
+        VkColorSpaceKHR space;
+        SurfaceEncoding encoding;
+        int bits;
+    };
+    const auto check = [](const char* what, const std::vector<VkSurfaceFormatKHR>& offered, bool colorSpaces, const SurfaceTarget::Wish& wish, const Expected& expected) {
+        const auto choice = SurfaceTarget::choose(offered, colorSpaces, wish);
+        const bool right = choice.surface.format == expected.format && choice.surface.colorSpace == expected.space &&
+                           choice.encoding == expected.encoding && choice.bits == expected.bits;
+        if (!right) std::printf("    %s: format %d, space %d, %s, %d bits\n", what, choice.surface.format, choice.surface.colorSpace, toString(choice.encoding), choice.bits);
+        CHECK(right);
+    };
+    SurfaceTarget::Wish sdr, cutout, wide, wideCutout, pq, hlg, hdrCutout;
+    cutout.alpha = wideCutout.alpha = hdrCutout.alpha = true;
+    wide.primaries = wideCutout.primaries = pq.primaries = hlg.primaries = hdrCutout.primaries = Primaries::Bt2020;
+    pq.transfer = hdrCutout.transfer = Transfer::Pq;
+    hlg.transfer = Transfer::Hlg;
+
+    // A headset or phone with everything, in no particular order.
+    const std::vector<VkSurfaceFormatKHR> all = {{kSwapped, kSrgb}, {kEight, kSrgb}, {kEight, kP3}, {kEight, kPq}, {kTen, kHlg}, {kTen, kPq}, {kTen, kP3}, {kTen, kSrgb}};
+    check("SDR", all, true, sdr, {kTen, kSrgb, SurfaceEncoding::Srgb, 10});
+    check("cut-out", all, true, cutout, {kEight, kSrgb, SurfaceEncoding::Srgb, 8});  // Two bits of alpha are too few.
+    check("wide gamut", all, true, wide, {kTen, kP3, SurfaceEncoding::DisplayP3, 10});
+    check("wide gamut cut-out", all, true, wideCutout, {kEight, kP3, SurfaceEncoding::DisplayP3, 8});
+    check("PQ", all, true, pq, {kTen, kPq, SurfaceEncoding::Hdr10, 10});
+    check("HLG", all, true, hlg, {kTen, kHlg, SurfaceEncoding::Hlg, 10});
+    check("HDR cut-out", all, true, hdrCutout, {kEight, kP3, SurfaceEncoding::DisplayP3, 8});  // Tone mapped.
+
+    // PQ, but not HLG.
+    check("HLG as PQ", {{kEight, kSrgb}, {kTen, kPq}}, true, hlg, {kTen, kPq, SurfaceEncoding::Hdr10, 10});
+    // HDR with eight bits would show bands, and without the extension the names of the colour spaces mean nothing.
+    check("PQ in eight bits", {{kEight, kSrgb}, {kEight, kPq}}, true, pq, {kEight, kSrgb, SurfaceEncoding::Srgb, 8});
+    check("no colour spaces", all, false, pq, {kTen, kSrgb, SurfaceEncoding::Srgb, 10});
+    // The plainest devices.
+    check("PQ without HDR", {{kEight, kSrgb}}, true, pq, {kEight, kSrgb, SurfaceEncoding::Srgb, 8});
+    check("other order", {{kSwapped, kSrgb}}, true, sdr, {kSwapped, kSrgb, SurfaceEncoding::Srgb, 8});
+    check("something else", {{VK_FORMAT_R5G6B5_UNORM_PACK16, kSrgb}}, true, sdr, {VK_FORMAT_R5G6B5_UNORM_PACK16, kSrgb, SurfaceEncoding::Srgb, 8});
+}
 
 // ---------------------------------------------------------------------------------------------------------
 // Output size
@@ -536,6 +585,72 @@ TEST(loop_keeps_what_it_has_compiled_even_if_it_is_killed) {
         CHECK(f.waitForShown(1));
         CHECK(eventually([&] { return kept() != 0 && kept() != 2000; }));
     }
+    std::filesystem::remove_all(directory);
+}
+
+namespace {
+// A graphics driver with a memory. Software ones have none.
+std::mutex gMemoryMutex;
+std::vector<char> gMemory;       // What it would have us save.
+std::vector<char> gRemembered;   // What it was given at the start.
+std::atomic<bool> gForgetful{false};
+PFN_vkCreatePipelineCache gRealCreateCache = nullptr;
+
+VKAPI_ATTR VkResult VKAPI_CALL createCache(VkDevice device, const VkPipelineCacheCreateInfo* info, const VkAllocationCallbacks* allocator, VkPipelineCache* cache) {
+    if (info->initialDataSize > 0 && gForgetful) return VK_ERROR_OUT_OF_HOST_MEMORY;
+    {
+        std::lock_guard lock(gMemoryMutex);
+        const char* data = static_cast<const char*>(info->pInitialData);
+        gRemembered.assign(data, data + info->initialDataSize);
+    }
+    const VkPipelineCacheCreateInfo empty{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+    return gRealCreateCache(device, &empty, allocator, cache);
+}
+VKAPI_ATTR VkResult VKAPI_CALL readMemory(VkDevice, VkPipelineCache, std::size_t* size, void* data) {
+    std::lock_guard lock(gMemoryMutex);
+    if (data) std::memcpy(data, gMemory.data(), std::min(*size, gMemory.size()));
+    *size = gMemory.size();
+    return VK_SUCCESS;
+}
+void giveMemory(Gpu& gpu) {
+    gRealCreateCache = std::exchange(gpu.vk.CreatePipelineCache, createCache);
+    gpu.vk.GetPipelineCacheData = readMemory;
+    VkPipelineCacheHeaderVersionOne header{sizeof header, VK_PIPELINE_CACHE_HEADER_VERSION_ONE, gpu.properties.vendorID, gpu.properties.deviceID, {}};
+    std::memcpy(header.pipelineCacheUUID, gpu.properties.pipelineCacheUUID, VK_UUID_SIZE);
+    std::lock_guard lock(gMemoryMutex);
+    gMemory.assign(5000, 'x');
+    std::memcpy(gMemory.data(), &header, sizeof header);
+}
+}  // namespace
+
+TEST(loop_starts_with_what_was_compiled_before) {
+    std::string directory = (std::filesystem::temp_directory_path() / "lumaport-XXXXXX").string();
+    REQUIRE(mkdtemp(directory.data()) != nullptr);
+    const std::string path = directory + "/pipelines.bin";
+    gForgetful = false;
+    const auto rememberedAtStart = [&] {
+        Fixture f({}, std::make_shared<GpuPool>(Gpu::Options{path, /*validation=*/true, /*presentation=*/true, giveMemory}));
+        f.loop->setWindow(std::make_shared<FakeWindow>());
+        f.loop->submit(f.frame());
+        CHECK(f.waitForShown(1));
+        std::lock_guard lock(gMemoryMutex);
+        return gRemembered;
+    };
+    CHECK(rememberedAtStart().empty());
+    const std::vector<char> saved = loadChecked(path);
+    CHECK(saved == gMemory);
+    CHECK(rememberedAtStart() == saved);
+
+    // The same from another graphics driver, such as the one before a system update; or only the beginning of it.
+    std::vector<char> foreign = saved, cut(saved.begin(), saved.begin() + 20);
+    foreign[offsetof(VkPipelineCacheHeaderVersionOne, pipelineCacheUUID)] ^= 1;
+    for (const std::vector<char>& useless : {foreign, cut}) {
+        REQUIRE(saveChecked(path, useless));
+        CHECK(rememberedAtStart().empty());
+        CHECK(loadChecked(path) == saved);
+    }
+    gForgetful = true;  // It wants nothing to do with it, although there is nothing wrong.
+    CHECK(rememberedAtStart().empty());
     std::filesystem::remove_all(directory);
 }
 

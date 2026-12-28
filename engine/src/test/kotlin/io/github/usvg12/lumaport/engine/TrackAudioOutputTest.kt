@@ -11,10 +11,13 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowAudioTrack
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 
@@ -73,6 +76,66 @@ class TrackAudioOutputTest {
         Thread.sleep(50)
         assertThat(loudChunks.get()).isEqualTo(after)
         viewer.close()
+    }
+
+    @Test fun `goes on after the audio system has failed`() {
+        val broken = AtomicBoolean(true)
+        val failures = AtomicInteger()
+        ShadowAudioTrack.addAudioDataListener { _, _, _ ->
+            if (broken.get()) {
+                failures.incrementAndGet()
+                throw IllegalStateException("The audio server has died")
+            }
+        }
+        val viewer = engine.createViewer()
+        viewer.open(NdiSource("Test pattern", "test:motion"))
+        val output = TrackAudioOutput(viewer, engine.audioRate)
+        eventually { failures.get() == 2 }
+        broken.set(false)
+        val before = loudChunks.get()
+        eventually { loudChunks.get() > before + 5 }
+        output.close()
+        viewer.close()
+    }
+
+    @Test
+    @Config(shadows = [SimulatedTrack::class])
+    fun `takes more time when the sound breaks up, and says how much`() {
+        val viewer = engine.createViewer()
+        val output = TrackAudioOutput(viewer, engine.audioRate)
+        eventually { SimulatedTrack.bufferSize == 480 }  // 10 ms.
+        SimulatedTrack.underruns = 1
+        eventually { SimulatedTrack.bufferSize == 720 }
+        Thread.sleep(50)
+        assertThat(SimulatedTrack.bufferSize).isEqualTo(720)  // Once each time.
+        SimulatedTrack.underruns = 2
+        eventually { SimulatedTrack.bufferSize == 960 }
+        assertThat(output.underruns).isEqualTo(2)
+        assertThat(output.latencyMs).isWithin(8.0).of(20.0)
+        output.close()
+        viewer.close()
+    }
+
+    /** One that can be told to break up. What it is given can be heard after 20 ms. */
+    @Implements(AudioTrack::class)
+    class SimulatedTrack : ShadowAudioTrack() {
+        private var written = 0L
+
+        @Implementation protected fun native_get_underrun_count(): Int = underruns
+        @Implementation protected fun native_set_buffer_size_frames(frames: Int): Int = frames.also { bufferSize = it }
+        @Implementation override fun native_get_buffer_size_frames(): Int = bufferSize
+        @Implementation override fun native_write_native_bytes(buffer: ByteBuffer, position: Int, size: Int, format: Int, blocking: Boolean): Int =
+            super.native_write_native_bytes(buffer, position, size, format, blocking).also { written += it / 8 }
+        @Implementation protected fun native_get_timestamp(frameAndTime: LongArray): Int {
+            frameAndTime[0] = written - 960
+            frameAndTime[1] = System.nanoTime()
+            return AudioTrack.SUCCESS
+        }
+
+        companion object {
+            @Volatile var underruns = 0
+            @Volatile var bufferSize = 0
+        }
     }
 
     @Test fun `stops by itself when the viewer is closed`() {

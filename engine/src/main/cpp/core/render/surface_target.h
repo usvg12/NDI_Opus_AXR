@@ -43,6 +43,14 @@ public:
         }
     };
 
+    struct Choice {
+        VkSurfaceFormatKHR surface{VK_FORMAT_UNDEFINED, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
+        SurfaceEncoding encoding = SurfaceEncoding::Srgb;
+        int bits = 8;
+    };
+    /// Which of the formats that a window offers suits `wish` best. `colorSpaces`: VK_EXT_swapchain_colorspace is there.
+    static Choice choose(const std::vector<VkSurfaceFormatKHR>& offered, bool colorSpaces, const Wish& wish);
+
     /// Makes the swapchain suit `wish`; does nothing if it already does. The GPU must be idle.
     void configure(const Wish& wish);
 
@@ -72,18 +80,12 @@ public:
     int generation() const { return generation_; }
 
 private:
-    struct Choice {
-        VkSurfaceFormatKHR surface{VK_FORMAT_UNDEFINED, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
-        SurfaceEncoding encoding = SurfaceEncoding::Srgb;
-        int bits = 8;
-    };
     struct Buffer {
         VkImage image = VK_NULL_HANDLE;
         VkImageView view = VK_NULL_HANDLE;
         VkSemaphore drawn = VK_NULL_HANDLE;
     };
 
-    Choice choose(const Wish& wish) const;
     void create(const Wish& wish, const Choice& choice, VkExtent2D extent);
     void destroyBuffers();
 

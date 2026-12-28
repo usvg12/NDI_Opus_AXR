@@ -4,6 +4,7 @@
 #include <functional>
 #include <map>
 #include <numeric>
+#include <optional>
 #include <random>
 #include <utility>
 #include <vector>
@@ -11,6 +12,7 @@
 #include "core/base/parallel_copy.h"
 #include "core/render/scaler.h"
 #include "core/video/color_math.h"
+#include "core/video/stereo_detector.h"
 #include "core/video/test_pattern.h"
 #include "tests/gpu_harness.h"
 #include "tests/testing.h"
@@ -184,6 +186,29 @@ TEST(rgb_formats_pass_through) {
         }
         const Readback r = h.show(f.frame, {256, 2, VK_FORMAT_R8G8B8A8_UNORM}, plain());
         CHECK_NEAR(worstError(r, [](int x, int) { return Pixel{x / 255.0, (255 - x) / 255.0, x / 2 / 255.0, 1}; }), 0, 1e-6);
+    }
+}
+
+TEST(thumbnails_look_the_same_from_every_format) {
+    constexpr int kWidth = 384, kHeight = 216;
+    std::optional<LumaThumbnail> first;
+    for (int i = 0; i <= static_cast<int>(PixelFormat::NB4G); ++i) {
+        const auto pixel = static_cast<PixelFormat>(i);
+        TestFrame frame = TestFrame::make(pixel, kWidth, kHeight, 64);
+        const int unit = 1 << (frame.frame.format.bitDepth() - 8);
+        for (int y = 0; y < kHeight; ++y) {
+            for (int x = 0; x < kWidth; ++x) {
+                const int luma = 16 + (x * 3 / 4 + y / 2) % 220;
+                if (frame.frame.format.isRgb()) frame.setRgb(x, y, luma, luma, luma, 255);
+                else frame.setYcc(x, y, luma * unit, 128 * unit, 128 * unit);
+            }
+        }
+        const LumaThumbnail thumbnail = makeThumbnail(frame.frame);
+        if (!first) first = thumbnail;
+        CHECK(*std::max_element(first->luma.begin(), first->luma.end()) > 200);
+        const bool same = thumbnail.luma == first->luma;
+        if (!same) std::printf("    format %s\n", toString(pixel));
+        CHECK(same);
     }
 }
 

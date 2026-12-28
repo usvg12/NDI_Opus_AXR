@@ -60,6 +60,16 @@ class AppRule(private val headset: Boolean = true, private val withNdi: Boolean 
     /** Lets time pass for everything that waits on the main thread. */
     fun pass(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
 
+    /** The same until something has happened. For when the app is out of view, because Compose waits for it to return. */
+    fun passUntil(what: String, condition: () -> Boolean) {
+        val end = System.nanoTime() + 20_000_000_000L
+        while (!condition()) {
+            check(System.nanoTime() < end) { "Did not happen in time: $what\n${describe()}" }
+            pass(100)
+            Thread.sleep(10)
+        }
+    }
+
     companion object {
         /** A library that the app cannot tell from NDI. */
         val fakeNdi = File(System.getProperty("lp.fakeNdi")!!)
@@ -76,9 +86,9 @@ private fun ComposeTestRule.texts(): List<Pair<SemanticsNode, TextLayoutResult>>
 
 private val TextLayoutResult.text get() = layoutInput.text.text
 
-/** Which way a text is written. From right to left, "1920 × 1080p60" reads "1080p60 × 1920". */
-fun ComposeTestRule.directionOf(text: String): LayoutDirection =
-    texts().map { it.second }.single { it.text == text }.layoutInput.layoutDirection
+/** Which way a text is written, or null if it is not there. From right to left, "1920 × 1080p60" reads "1080p60 × 1920". */
+fun ComposeTestRule.directionOf(text: String): LayoutDirection? =
+    texts().map { it.second }.singleOrNull { it.text == text }?.layoutInput?.layoutDirection
 
 /** Whether all of [part] is there somewhere, on its own or in a longer text, and in the right order from left to right. */
 fun ComposeTestRule.canRead(part: String): Boolean = texts().map { it.second }.any { layout ->

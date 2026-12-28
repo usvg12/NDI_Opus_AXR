@@ -53,6 +53,14 @@ class FakeNdi(private val library: File) {
     /** What the camera has been told, oldest first. */
     val cameraCommands: List<String> get() = tell("ptzLog").lines().filter { it.isNotEmpty() }
 
+    /** How often the app has begun to look for sources, and whether it is doing so. */
+    val searches: Int get() = tell("count allFinders").toInt()
+    val searching: Boolean get() = tell("count finders") != "0"
+
+    /** How many connections the app has begun, and how many it has. */
+    val connections: Int get() = tell("count allReceivers").toInt()
+    val connected: Int get() = tell("count receivers").toInt()
+
     /** Everything about how the app has used NDI that is not allowed. */
     val misuse: List<String> get() = tell("misuse").lines().filter { it.isNotEmpty() }
 }

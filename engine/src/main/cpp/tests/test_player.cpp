@@ -179,6 +179,19 @@ TEST(player_plays_the_built_in_patterns) {
     CHECK_EQ(rig.sink.count(), 0u);
 }
 
+TEST(player_recognises_3d_by_the_picture) {
+    Rig rig;
+    const auto content = [&] { return rig.player->info().content; };
+    rig.player->open({"Nothing to tell from the name", testPatternUrl(TestPattern::Stereo)});
+    CHECK(eventually([&] { return content().layout == StereoLayout::SideBySide; }, 10000));
+    CHECK(content().reason == ContentGuess::Reason::Picture);
+    // That was about the other source.
+    rig.player->open({"Nothing to tell from this one either", testPatternUrl(TestPattern::Motion)});
+    CHECK(eventually([&] { return rig.player->info().hasVideo && content().layout == StereoLayout::Mono; }));
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+    CHECK(content().layout == StereoLayout::Mono);
+}
+
 TEST(player_goes_live_with_the_first_frame) {
     Rig rig;
     rig.player->open(kCamera);

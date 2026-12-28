@@ -27,6 +27,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.toSize
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import io.github.usvg12.lumaport.AppRule
@@ -36,8 +37,8 @@ import io.github.usvg12.lumaport.directionOf
 import io.github.usvg12.lumaport.engine.PlayerState
 import io.github.usvg12.lumaport.engine.RuntimeStatus
 import io.github.usvg12.lumaport.until
-import org.junit.Rule
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
@@ -99,7 +100,6 @@ class FlatAppTest {
         compose.until("a picture of $source", { device.describe() }) { device.selected?.state?.value?.source?.name == source && device.hasPicture }
     }
 
-    @Test fun `asks for the NDI library, and uses it at once`() {
     /** Chooses a file for the NDI library, or one that is no longer there. */
     private fun pick(content: ByteArray?) {
         press("Choose the file")
@@ -112,6 +112,7 @@ class FlatAppTest {
 
     @Before fun setUp() = ShadowBuild.setSupportedAbis(arrayOf("x86_64"))
 
+    @Test fun `asks for the NDI library, and uses it at once`() {
         compose.until("the question") { isThere("The NDI library is missing") }
         press("About NDI® at ndi.video")
         assertThat(shadowOf(compose.activity).nextStartedActivity.dataString).isEqualTo("https://ndi.video")
@@ -127,15 +128,46 @@ class FlatAppTest {
         compose.until("the second explanation") { isThere("That library is for another processor. Take the one from the arm64-v8a folder.") }
         pick(library.copyOf(library.size - 1))
         compose.until("the third explanation") { isThere("The end of that file is missing. Copy it to this device again.") }
-        assertThat(device.receiver.library.hasImported()).isFalse()
         pick(null)
         compose.until("the fourth explanation") { isThere("The file could not be read.") }
+        assertThat(device.receiver.library.hasImported()).isFalse()
 
         pick(library)
         compose.until("the sources", { device.describe() }) { isThere("Camera 1") }
         assertThat(isThere("The NDI library is missing")).isFalse()
         assertThat(isThere("STUDIO")).isTrue()
         assertThat(device.receiver.engine.state.value.runtime.status).isEqualTo(RuntimeStatus.Ok)
+    }
+
+    @Test fun `a source from before there was a library appears once there is one`() {
+        val intent = Intent().putExtra(MainActivity.EXTRA_SOURCE, "STUDIO (Camera 1)")
+        compose.runOnUiThread { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(compose.activity, intent) }
+        compose.until("the reason why there is no picture", { device.describe() }) { isThere("The NDI library is missing") }
+        assertThat(isThere("Open Sources to add it.")).isTrue()
+        giveSurface()
+        press("Sources")
+        pick(AppRule.fakeNdi.readBytes())
+        compose.until("the library", { device.describe() }) { device.receiver.engine.state.value.runtime.status == RuntimeStatus.Ok }
+        device.ndi.startSending()
+        try {
+            compose.until("the picture", { device.describe() }) { device.hasPicture }
+        } finally {
+            device.ndi.stopSending()
+        }
+        assertThat(isThere("The NDI library is missing")).isFalse()
+    }
+
+    @Test fun `lets go of the window before it disappears`() {
+        choose("Moving test picture")
+        val screen = device.selected!!
+        val holder = videoView()!!.holder as ShadowSurfaceView.FakeSurfaceHolder
+        for (callback in holder.callbacks) callback.surfaceDestroyed(holder)
+        assertThat(screen.flatDisplay).isFalse()
+        val shown = screen.viewer.stats().shown
+        Thread.sleep(100)
+        assertThat(screen.viewer.stats().shown).isEqualTo(shown)
+        giveSurface()
+        compose.until("the picture to go on") { screen.viewer.stats().shown > shown }
     }
 
     @Test fun `shows a picture without any NDI library`() {
@@ -251,7 +283,10 @@ class FlatAppTest {
         choose("Moving test picture")
         press("Adjust")
         press("Sound")
-        for (text in listOf("1920 × 1080p60", "2 channels, 48 kHz")) assertThat(compose.directionOf(text)).isEqualTo(LayoutDirection.Ltr)
+        for (text in listOf("1920 × 1080p60", "2 channels, 48 kHz")) {
+            compose.until("the words \"$text\"") { compose.directionOf(text) != null }
+            assertThat(compose.directionOf(text)).isEqualTo(LayoutDirection.Ltr)
+        }
     }
 
     @Test fun `remembers what was open`() {
