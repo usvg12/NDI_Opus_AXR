@@ -40,7 +40,10 @@ jobs:
         if: matrix.sanitize == 'thread'
         run: sudo sysctl vm.mmap_rnd_bits=28
       - name: Test
-        run: ctest --test-dir build/host --output-on-failure
+        # Only with the software device. Some of the drivers for real ones leak a little if there is none.
+        run: |
+          export VK_DRIVER_FILES=$(echo /usr/share/vulkan/icd.d/lvp_icd*.json)
+          ctest --test-dir build/host --output-on-failure
         env:
           UBSAN_OPTIONS: print_stacktrace=1
           TSAN_OPTIONS: suppressions=${{ github.workspace }}/engine/src/main/cpp/tests/tsan.supp history_size=4

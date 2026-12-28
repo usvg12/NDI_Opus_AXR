@@ -63,6 +63,9 @@ cmake -S engine/src/main/cpp -B build/asan -G Ninja -DCMAKE_CXX_COMPILER=clang++
 cmake -S engine/src/main/cpp -B build/tsan -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DLP_SANITIZE=thread
 ```
 
+If the address sanitizer reports leaks that begin in `vkCreateInstance`, they are from a graphics driver. Choose the software
+device then, with `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json`.
+
 The thread sanitizer cannot look into libraries that were not built for it. This tells it which ones to leave alone:
 
 ```bash
