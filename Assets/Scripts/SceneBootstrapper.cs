@@ -2,7 +2,9 @@
 // Creates all GameObjects, attaches components, and wires references.
 // This allows the project to work without serialized scene dependencies.
 
+using Unity.XR.CoreUtils;
 using UnityEngine;
+using UnityEngine.XR.ARFoundation;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.UI;
 
@@ -88,8 +90,9 @@ namespace NDIViewer
                 "(XR input enabled, mouse/touch disabled).");
 
             // ─── 3. XR Origin (Camera Rig) ────────────────────────────
+            // Built inactive so XROrigin and XRRigSetup wake up fully configured
             var xrOriginGO = new GameObject("XR Origin");
-            var xrRigSetup = xrOriginGO.AddComponent<XRRigSetup>();
+            xrOriginGO.SetActive(false);
 
             // Camera offset (tracking space)
             var cameraOffsetGO = new GameObject("Camera Offset");
@@ -108,27 +111,31 @@ namespace NDIViewer
             camera.nearClipPlane = 0.1f;
             camera.farClipPlane = 100f;
             camera.stereoTargetEye = StereoTargetEyeMask.Both;
-            camera.allowHDR = true;
+            camera.allowHDR = false; // HDR targets can drop the alpha passthrough needs
 
             cameraGO.AddComponent<AudioListener>();
+            XRRigSetup.AddHeadTracking(cameraGO);
 
-            // Passthrough configurator
-            var passthroughConfig = cameraGO.AddComponent<PassthroughConfigurator>();
+            var xrOrigin = xrOriginGO.AddComponent<XROrigin>();
+            xrOrigin.Camera = camera;
+            xrOrigin.CameraFloorOffsetObject = cameraOffsetGO;
+            xrOrigin.RequestedTrackingOriginMode = XROrigin.TrackingOriginMode.Floor;
+            xrOriginGO.AddComponent<XRRigSetup>();
+
+            // AR session + camera manager drive passthrough on Android XR
+            var arSession = new GameObject("AR Session").AddComponent<ARSession>();
+            arSession.matchFrameRateRequested = false; // AppController sets the frame rate
+            cameraGO.AddComponent<PassthroughConfigurator>();
+
+            xrOriginGO.SetActive(true);
 
             // ─── 3b. XR Permission Manager ──────────────────────────
             var permManagerGO = new GameObject("XR Permission Manager");
             var permManager = permManagerGO.AddComponent<XRPermissionManager>();
 
-            // Wire permission awareness: passthrough depends on CAMERA,
-            // hand tracking depends on HAND_TRACKING. The permission
-            // manager fires OnPermissionsResolved once all requests complete.
+            // Passthrough itself needs no runtime permission; hand tracking does.
             permManager.OnPermissionsResolved += result =>
             {
-                if (result.Camera == XRPermissionManager.PermissionStatus.Denied)
-                {
-                    Debug.LogWarning("[Bootstrapper] Camera permission denied — disabling passthrough.");
-                    passthroughConfig.SetPassthroughEnabled(false);
-                }
                 if (result.HandTracking == XRPermissionManager.PermissionStatus.Denied)
                 {
                     Debug.LogWarning("[Bootstrapper] Hand tracking permission denied — " +

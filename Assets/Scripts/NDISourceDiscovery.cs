@@ -34,14 +34,18 @@ namespace NDIViewer
         {
             public string Name;
             public string Url;
-            public NDIInterop.NDISource NativeSource;
 
             public override string ToString() => Name;
         }
 
         private IntPtr _findInstance = IntPtr.Zero;
         private Thread _discoveryThread;
-        private volatile bool _running;
+        private ManualResetEventSlim _stopDiscovery;
+        private bool _running;
+#if UNITY_ANDROID && !UNITY_EDITOR
+        private AndroidJavaObject _nsdManager;
+        private AndroidJavaObject _multicastLock;
+#endif
         private readonly object _lock = new object();
         private List<DiscoveredSource> _pendingSources;
         private bool _hasPendingUpdate;
@@ -70,6 +74,8 @@ namespace NDIViewer
         {
             if (_running) return;
 
+            AcquireAndroidDiscovery();
+
             // Attempt to initialize NDI - handle missing native library
             try
             {
@@ -78,6 +84,7 @@ namespace NDIViewer
                     Debug.LogError("[NDI Discovery] NDIlib_initialize returned false. NDI library may be corrupt or incompatible.");
                     IsNDIUnavailable = true;
                     NDIUnavailableReason = "NDI library initialization failed. The library may be corrupt or incompatible with this device.";
+                    ReleaseAndroidDiscovery();
                     OnNDILibraryUnavailable?.Invoke(NDIUnavailableReason);
                     return;
                 }
@@ -89,6 +96,7 @@ namespace NDIViewer
                 Debug.LogError("[NDI Discovery] Download NDI SDK from https://ndi.video/tools/ndi-sdk/");
                 IsNDIUnavailable = true;
                 NDIUnavailableReason = "libndi.so not found. Download the NDI SDK from ndi.video and place libndi.so in Plugins/NDI/Android/arm64-v8a/.";
+                ReleaseAndroidDiscovery();
                 OnNDILibraryUnavailable?.Invoke(NDIUnavailableReason);
                 return;
             }
@@ -97,6 +105,7 @@ namespace NDIViewer
                 Debug.LogError($"[NDI Discovery] NDI library version mismatch: {ex.Message}");
                 IsNDIUnavailable = true;
                 NDIUnavailableReason = "NDI library version mismatch. Ensure you have the NDI Advanced SDK (not the standard SDK).";
+                ReleaseAndroidDiscovery();
                 OnNDILibraryUnavailable?.Invoke(NDIUnavailableReason);
                 return;
             }
@@ -112,11 +121,17 @@ namespace NDIViewer
             if (_findInstance == IntPtr.Zero)
             {
                 Debug.LogError("[NDI Discovery] Failed to create NDI find instance.");
+                ReleaseAndroidDiscovery();
                 return;
             }
 
+            // The thread gets its own handle and stop signal so it can never pick up
+            // those of a later scan.
+            IntPtr instance = _findInstance;
+            var stop = new ManualResetEventSlim(false);
+            _stopDiscovery = stop;
             _running = true;
-            _discoveryThread = new Thread(DiscoveryLoop)
+            _discoveryThread = new Thread(() => DiscoveryLoop(instance, stop))
             {
                 Name = "NDI_Discovery",
                 IsBackground = true
@@ -130,14 +145,20 @@ namespace NDIViewer
         public void StopDiscovery()
         {
             _running = false;
+            _stopDiscovery?.Set();
+            _stopDiscovery = null;
 
-            if (_discoveryThread != null && _discoveryThread.IsAlive)
+            bool threadStopped = _discoveryThread == null ||
+                _discoveryThread.Join((int)waitTimeoutMs + 1000);
+            _discoveryThread = null;
+
+            if (_findInstance != IntPtr.Zero && !threadStopped)
             {
-                _discoveryThread.Join(2000);
-                _discoveryThread = null;
+                // Destroying the finder under a running native call would crash the app.
+                Debug.LogError("[NDI Discovery] Thread did not stop in time; leaking its finder.");
+                _findInstance = IntPtr.Zero;
             }
-
-            if (_findInstance != IntPtr.Zero)
+            else if (_findInstance != IntPtr.Zero)
             {
                 try
                 {
@@ -150,19 +171,63 @@ namespace NDIViewer
                 _findInstance = IntPtr.Zero;
             }
 
+            ReleaseAndroidDiscovery();
             Debug.Log("[NDI Discovery] Stopped.");
         }
 
-        private void DiscoveryLoop()
+        /// <summary>
+        /// Android needs two things for NDI's mDNS discovery: a live NsdManager instance
+        /// (required by the NDI SDK) and a multicast lock (Wi-Fi drops multicast otherwise).
+        /// </summary>
+        private void AcquireAndroidDiscovery()
         {
-            while (_running)
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (_multicastLock != null) return;
+            try
+            {
+                using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
+                using (var context = activity.Call<AndroidJavaObject>("getApplicationContext"))
+                using (var wifi = context.Call<AndroidJavaObject>("getSystemService", "wifi"))
+                {
+                    if (_nsdManager == null)
+                        _nsdManager = context.Call<AndroidJavaObject>("getSystemService", "servicediscovery");
+                    _multicastLock = wifi.Call<AndroidJavaObject>("createMulticastLock", "ndi_discovery");
+                    _multicastLock.Call("setReferenceCounted", false);
+                    _multicastLock.Call("acquire");
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[NDI Discovery] Android discovery setup failed; " +
+                    $"sources may not be found: {ex.Message}");
+            }
+#endif
+        }
+
+        private void ReleaseAndroidDiscovery()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (_multicastLock != null)
+            {
+                _multicastLock.Call("release");
+                _multicastLock.Dispose();
+                _multicastLock = null;
+            }
+            // _nsdManager stays alive: a connected receiver may still rely on it.
+#endif
+        }
+
+        private void DiscoveryLoop(IntPtr instance, ManualResetEventSlim stop)
+        {
+            while (!stop.IsSet)
             {
                 try
                 {
-                    NDIInterop.FindWaitForSources(_findInstance, waitTimeoutMs);
+                    NDIInterop.FindWaitForSources(instance, waitTimeoutMs);
 
                     uint numSources;
-                    IntPtr sourcesPtr = NDIInterop.FindGetCurrentSources(_findInstance, out numSources);
+                    IntPtr sourcesPtr = NDIInterop.FindGetCurrentSources(instance, out numSources);
 
                     var sources = new List<DiscoveredSource>();
 
@@ -173,14 +238,13 @@ namespace NDIViewer
                             var nativeSource = NDIInterop.GetSourceAtIndex(sourcesPtr, i);
                             string name = NDIInterop.GetSourceName(nativeSource);
                             string url = nativeSource.urlAddress != IntPtr.Zero
-                                ? System.Runtime.InteropServices.Marshal.PtrToStringAnsi(nativeSource.urlAddress) ?? ""
+                                ? System.Runtime.InteropServices.Marshal.PtrToStringUTF8(nativeSource.urlAddress) ?? ""
                                 : "";
 
                             sources.Add(new DiscoveredSource
                             {
                                 Name = name,
-                                Url = url,
-                                NativeSource = nativeSource
+                                Url = url
                             });
                         }
                     }
@@ -196,8 +260,8 @@ namespace NDIViewer
                     Debug.LogError($"[NDI Discovery] Error in discovery loop: {ex.Message}");
                 }
 
-                // Sleep between polls
-                Thread.Sleep((int)(pollInterval * 1000));
+                // Pause between polls; StopDiscovery wakes this immediately
+                stop.Wait((int)(pollInterval * 1000));
             }
         }
 

@@ -1,6 +1,7 @@
 // App Controller - Main application entry point and lifecycle manager
 // Initializes NDI, configures XR passthrough, and wires components together.
 
+using System;
 using UnityEngine;
 using UnityEngine.XR.Management;
 
@@ -95,11 +96,8 @@ namespace NDIViewer
 
         private void ConfigurePassthrough()
         {
-            // Request passthrough/alpha blend environment mode
-            // On AndroidXR, this is configured via manifest (environment.blend.mode = ALPHA_BLEND)
-            // and the OpenXR extension XR_ANDROID_passthrough_camera_state
-            //
-            // At runtime, set the camera background to transparent to see the passthrough feed:
+            // The blend mode itself is switched by PassthroughConfigurator (via AR Foundation).
+            // Here we only set the camera background to transparent to see the passthrough feed:
             var mainCamera = Camera.main;
             if (mainCamera != null)
             {
@@ -107,8 +105,8 @@ namespace NDIViewer
                 mainCamera.clearFlags = CameraClearFlags.SolidColor;
                 mainCamera.backgroundColor = Color.clear;
 
-                // Enable HDR for best passthrough quality
-                mainCamera.allowHDR = true;
+                // HDR targets can drop the alpha channel that passthrough blends with
+                mainCamera.allowHDR = false;
 
                 Debug.Log("[App] Passthrough mode configured (transparent camera background).");
             }

@@ -190,6 +190,9 @@ namespace NDIViewer.Editor
             PlayerSettings.Android.minSdkVersion = (AndroidSdkVersions)MIN_SDK;
             PlayerSettings.Android.targetSdkVersion = (AndroidSdkVersions)TARGET_SDK;
 
+            // AndroidManifest.xml launches UnityPlayerActivity, not GameActivity
+            PlayerSettings.Android.applicationEntry = AndroidApplicationEntry.Activity;
+
             // Architecture: ARM64 only (required for XR)
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
 
@@ -223,7 +226,7 @@ namespace NDIViewer.Editor
             Debug.Log($"  Min SDK: {MIN_SDK}, Target SDK: {TARGET_SDK}");
             Debug.Log($"  Architecture: ARM64");
             Debug.Log($"  Graphics: Vulkan");
-            Debug.Log($"  Stereo: Single Pass Instanced");
+            Debug.Log($"  Stereo: Single Pass Instanced (multiview on device)");
             Debug.Log($"  Stripping: {(release ? "Medium" : "Low")}");
         }
 

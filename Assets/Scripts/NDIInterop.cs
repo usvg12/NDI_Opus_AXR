@@ -117,11 +117,16 @@ namespace NDIViewer
             public long timestamp;
         }
 
+        /// <summary>
+        /// Matches NDIlib_recv_performance_t: three int64 counters. The native call
+        /// writes all 24 bytes, so a shorter struct would corrupt the stack.
+        /// </summary>
         [StructLayout(LayoutKind.Sequential)]
         public struct NDIRecvPerformance
         {
-            public long totalFrames;
-            public long droppedFrames;
+            public long videoFrames;
+            public long audioFrames;
+            public long metadataFrames;
         }
 
         // ─── Enums ────────────────────────────────────────────────────
@@ -192,7 +197,22 @@ namespace NDIViewer
         public static string GetSourceName(NDISource source)
         {
             if (source.name == IntPtr.Zero) return "(unknown)";
-            return Marshal.PtrToStringAnsi(source.name) ?? "(unknown)";
+            return Marshal.PtrToStringUTF8(source.name) ?? "(unknown)";
+        }
+
+        /// <summary>
+        /// Copy a top-down native image into a tightly packed, bottom-up buffer.
+        /// NDI's first row is the top of the picture; Unity's first row is the bottom.
+        /// Any padding at the end of each source row is dropped.
+        /// </summary>
+        internal static void CopyRowsFlipped(IntPtr source, int sourceStride,
+            byte[] destination, int rowBytes, int rows)
+        {
+            for (int row = 0; row < rows; row++)
+            {
+                IntPtr sourceRow = new IntPtr(source.ToInt64() + (long)row * sourceStride);
+                Marshal.Copy(sourceRow, destination, (rows - 1 - row) * rowBytes, rowBytes);
+            }
         }
     }
 }

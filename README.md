@@ -14,7 +14,7 @@ Real-time NDI video streaming viewer for Samsung Galaxy XR headset running in pa
 - **Floating UI Panel**: Source selector, connect button, SBS toggle, status/FPS display
 - **Dynamic Resolution Scaling**: Reduces XR eye texture resolution under sustained low FPS to maintain headset comfort (see Performance section for conditions)
 - **Network Resilience**: Disconnect detection with reconnection support
-- **Composition Layer Support**: Optional OpenXR composition layer rendering for sharper video output (requires Android XR Extensions)
+- **Composition Layer Support**: Optional OpenXR composition layer rendering for sharper video output
 - **Built-in Test Pattern**: When NDI library is unavailable, displays an animated SBS test pattern for stereo rendering validation
 - **Diagnostics Overlay**: Optional on-screen stats (recv FPS, render FPS, upload time, dropped frames, stride fixups) for performance validation
 
@@ -40,8 +40,6 @@ NDI_Opus_AXR/
 │   │   ├── PerformanceMonitor.cs      # FPS tracking and dynamic quality adjustment
 │   │   ├── DiagnosticsOverlay.cs      # On-screen stats overlay for validation
 │   │   └── TestPatternGenerator.cs    # Built-in SBS test pattern (NDI lib fallback)
-│   ├── Shaders/
-│   │   └── NDI_SBS_Stereo.shader      # URP stereo shader with SBS eye splitting
 │   ├── Editor/
 │   │   └── BuildHelper.cs             # Menu-driven APK build automation
 │   ├── Plugins/
@@ -53,7 +51,9 @@ NDI_Opus_AXR/
 │   │       └── gradleTemplate.properties
 │   ├── Scenes/                         # Place your Unity scene here
 │   ├── Prefabs/
-│   ├── Resources/
+│   ├── Resources/Shaders/              # In Resources so builds always include them
+│   │   ├── NDI_SBS_Stereo.shader       # Stereo shader with SBS eye splitting
+│   │   └── NDI_OpaqueBlitCopy.shader   # Forces alpha=1 for composition layers
 │   └── StreamingAssets/
 ├── Packages/
 │   └── manifest.json                   # Unity package dependencies (all auto-resolved)
@@ -70,7 +70,7 @@ NDI_Opus_AXR/
 ## Requirements
 
 ### Development Environment
-- **Unity 6** (6000.1.17f1 or later — required by Android XR Extensions 1.2.0)
+- **Unity 6** (6000.1.17f1 or later)
 - **Android Build Support** module installed in Unity Hub
 - **Android SDK** API level 34+ (installed via Unity Hub or Android Studio)
 - **Android NDK** r26+ (installed via Unity Hub)
@@ -78,17 +78,16 @@ NDI_Opus_AXR/
 
 ### Unity Packages (all auto-installed via manifest.json)
 - OpenXR Plugin (`com.unity.xr.openxr` 1.15.1+)
-- OpenXR Android XR (`com.unity.xr.openxr.androidxr` 1.2.0+) — Android XR loader
+- Unity OpenXR: Android XR (`com.unity.xr.androidxr-openxr` 1.0.2+) — Android XR support
 - XR Plugin Management (`com.unity.xr.management` 4.5.1+)
 - XR Interaction Toolkit (`com.unity.xr.interaction.toolkit` 3.4.0+) — [Docs](https://docs.unity3d.com/Packages/com.unity.xr.interaction.toolkit@3.4)
 - XR Hands (`com.unity.xr.hands` 1.6.0+)
-- AR Foundation (`com.unity.xr.arfoundation` 6.2.0+) — Required by Android XR Extensions 1.2.0
-- Android XR Extensions (`com.google.xr.extensions` 1.2.0+) — [GitHub](https://github.com/android/android-xr-unity-package)
+- AR Foundation (`com.unity.xr.arfoundation` 6.2.0+) — Controls passthrough
 - Input System (`com.unity.inputsystem` 1.11.2+)
 - Universal Render Pipeline (`com.unity.render-pipelines.universal` 17.0.3+)
-- TextMeshPro (`com.unity.textmeshpro`)
+- Unity UI (`com.unity.ugui` 2.0.0) — includes TextMeshPro in Unity 6
 
-All packages above are declared in `Packages/manifest.json` with a scoped registry for Android XR packages. Unity resolves them automatically on project open — no manual package installation is required.
+All packages above are declared in `Packages/manifest.json` and come from Unity's own registry. Unity resolves them automatically on project open — no manual package installation is required.
 
 ### NDI SDK (required for NDI streaming, not required for test pattern mode)
 - **NDI Advanced SDK for Android** — Download from [ndi.video](https://ndi.video/tools/ndi-sdk/)
@@ -109,6 +108,8 @@ git clone <repository-url>
 ```
 
 Open the project folder in **Unity 6** via Unity Hub. All packages will be resolved automatically from `manifest.json` — no manual package installation is needed.
+
+Then run **Window > TextMeshPro > Import TMP Essential Resources** once. The default font is not in the repository, and UI text is invisible without it.
 
 ### Step 2: Install NDI SDK (optional — needed for actual NDI streaming)
 
@@ -137,10 +138,20 @@ Open the project folder in **Unity 6** via Unity Hub. All packages will be resol
 2. Select the **Android** tab
 3. Check **OpenXR**
 4. Under OpenXR settings:
-   - Set **Render Mode** to **Single Pass Instanced**
-   - Enable **Submit Depth Buffer**
-   - Add **Hand Interaction Profile** under Interaction Profiles
-   - Enable features: Hand Tracking, Eye Gaze, Passthrough, Composition Layers, Foveated Rendering
+   - Set **Render Mode** to **Single Pass Instanced \ Multi-view**
+   - Under Enabled Interaction Profiles, add **Hand Interaction Profile** (and **Oculus Touch Controller Profile** if you use controllers)
+   - Enable these features:
+
+     | Feature | Needed for |
+     |---------|------------|
+     | Android XR Support | Running on the headset |
+     | Android XR: AR Session | Passthrough |
+     | Android XR: AR Camera | Passthrough |
+     | Hand Tracking Subsystem | Hand tracking |
+     | Composition Layers Support | Sharper video (optional) |
+5. Open **XR Plug-in Management > Project Validation** and fix anything it lists for Android
+
+These settings are not stored in the repository, so this step is required on every fresh clone.
 
 ### Step 4: Configure Build Settings
 
@@ -256,7 +267,7 @@ OpenXR / AndroidXR ────── stereo rendering to headset
 - **Single shader** handles both flat and SBS modes via a float toggle (no material swap)
 - **Single Pass Instanced** stereo rendering for GPU efficiency
 - **SceneBootstrapper** creates everything at runtime, avoiding serialized scene dependencies
-- **Reflection-based wiring** connects SerializeField references programmatically
+- **`SetReferences()` methods** wire components together programmatically
 - **Dynamic resolution scaling** drops eye texture resolution under sustained low FPS, restores when stable
 - **Graceful NDI fallback** — if `libndi.so` is missing, the app switches to a built-in SBS test pattern instead of showing a blank panel
 
@@ -296,13 +307,13 @@ Structured logs are also emitted every ~5 seconds to `adb logcat`:
 
 ## Shader: NDI_SBS_Stereo
 
-The custom URP shader (`Assets/Shaders/NDI_SBS_Stereo.shader`) handles:
+The custom shader (`Assets/Resources/Shaders/NDI_SBS_Stereo.shader`) handles:
 
 - **SBS OFF**: UV coordinates pass through unmodified — displays full frame
 - **SBS ON**: Uses `unity_StereoEyeIndex` to determine current eye:
   - Left eye (index 0): samples UV x range [0.0, 0.5]
   - Right eye (index 1): samples UV x range [0.5, 1.0]
-- Supports both **Single Pass Instanced** and **Multi-pass** stereo rendering
+- Supports **Multiview** (used on Android), **Single Pass Instanced** and **Multi-pass** stereo rendering
 - Includes **brightness** and **contrast** adjustments
 - Falls back to built-in render pipeline if URP is unavailable
 
@@ -313,13 +324,13 @@ The custom URP shader (`Assets/Shaders/NDI_SBS_Stereo.shader`) handles:
 | No NDI sources found | Ensure headset is on same network/VLAN as NDI source. Check multicast permissions. Verify `libndi.so` is installed (see Step 2). |
 | "NDI Library Missing" in UI | `libndi.so` is not present. Download NDI Advanced SDK from ndi.video, copy `lib/arm64-v8a/libndi.so` to `Assets/Plugins/NDI/Android/arm64-v8a/`. Set import: Platform=Android, CPU=ARM64, Load on startup=Yes. Rebuild APK. |
 | Black video window | Check ADB logs: `adb logcat -s Unity \| grep NDI`. Look for stride/format warnings. Verify NDI source is sending RGBA/RGBX format. |
-| Garbled/shifted image | Likely stride mismatch. Check logs for `[NDI Receiver] Stride mismatch detected`. The receiver now strips padding automatically; if garbling persists, the NDI source may be sending an unsupported pixel format. |
+| Garbled/shifted image | The receiver strips stride padding automatically (counted as `stride_fixups` in the stats log). If garbling persists, the NDI source may be sending an unsupported pixel format. |
 | Low FPS / stuttering | Reduce NDI source resolution. Check DiagnosticsOverlay for upload_ms (should be <3ms). Check PerformanceMonitor scaling. Disable post-processing. |
 | SBS mode looks wrong | Verify input is Full SBS (3840x1080, left-right layout). Half SBS is not supported. |
-| Passthrough not visible | Ensure `AndroidManifest.xml` has `ALPHA_BLEND` blend mode. Camera background must be `Color.clear`. |
+| Passthrough not visible | Enable **Android XR: AR Session** and **Android XR: AR Camera** in the OpenXR settings (Step 3). Check `adb logcat -s Unity` for `[Passthrough]`. |
 | Build fails | Confirm Vulkan is the only Graphics API. ARM64 only. Min SDK 34. See `BuildHelper.cs` settings. |
 | App crashes on launch | Check `adb logcat` for missing native libraries or permission denials. |
-| Package resolution errors on import | All packages are in `manifest.json` with scoped registry. Ensure Unity 6 (6000.1.17f1+) is used. Delete `Library/` folder and re-open if packages fail to resolve. |
+| Package resolution errors on import | All packages are in `manifest.json`. Ensure Unity 6 (6000.1.17f1+) is used. Delete `Library/` folder and re-open if packages fail to resolve. |
 | Test pattern shows instead of video | NDI library is not installed. This is expected if you haven't completed Step 2. The test pattern confirms the rendering pipeline works. |
 
 ## License
