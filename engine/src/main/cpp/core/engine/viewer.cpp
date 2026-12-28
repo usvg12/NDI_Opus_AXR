@@ -65,7 +65,7 @@ void Viewer::describe(JsonWriter& json) const {
         json.key("video").beginObject();
         json.field("width", info.format.width).field("height", height);
         json.field("fps", info.rate.hz()).field("interlaced", info.format.field != FieldMode::Progressive);
-        json.field("pixel", toString(info.format.pixel)).field("bits", info.format.bitDepth()).field("alpha", info.format.hasAlpha());
+        json.field("pixel", toString(info.format.pixel)).field("sampling", samplingOf(info.format.pixel)).field("bits", info.format.bitDepth()).field("alpha", info.format.hasAlpha());
         json.field("matrix", toString(info.color.matrix)).field("transfer", toString(info.color.transfer));
         json.field("primaries", toString(info.color.primaries)).field("hdr", info.color.isHdr());
         json.field("declared", info.colorFromMetadata);

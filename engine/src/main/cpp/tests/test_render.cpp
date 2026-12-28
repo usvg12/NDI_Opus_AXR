@@ -108,7 +108,8 @@ TEST(every_ycbcr_format_converts_exactly) {
     NoValidationErrors guard;
     GpuHarness& h = GpuHarness::get();
     std::mt19937 rng(2);
-    for (PixelFormat pixel : {PixelFormat::UYVY, PixelFormat::UYVA, PixelFormat::P216, PixelFormat::PA16, PixelFormat::NV12, PixelFormat::I420, PixelFormat::YV12}) {
+    for (PixelFormat pixel : {PixelFormat::UYVY, PixelFormat::UYVA, PixelFormat::P216, PixelFormat::PA16, PixelFormat::NV12, PixelFormat::I420, PixelFormat::YV12,
+                              PixelFormat::NA48, PixelFormat::NB48, PixelFormat::NA4G, PixelFormat::NB4G}) {
         for (Matrix matrix : {Matrix::Bt601, Matrix::Bt709, Matrix::Bt2020}) {
             for (int padding : {0, 32}) {
                 // Blocks of flat random colour, so that chroma up-sampling does not come into it.
@@ -137,6 +138,34 @@ TEST(every_ycbcr_format_converts_exactly) {
                 }
                 if (!CHECK_NEAR(worst, 0, 0.75 * kTenBit)) std::printf("    format %s matrix %s\n", toString(pixel), toString(matrix));
             }
+        }
+    }
+}
+
+TEST(full_chroma_is_kept_pixel_for_pixel) {
+    // Coloured text from a computer: no pixel may borrow colour from its neighbours.
+    NoValidationErrors guard;
+    GpuHarness& h = GpuHarness::get();
+    std::mt19937 rng(11);
+    for (PixelFormat pixel : {PixelFormat::NA48, PixelFormat::NB48, PixelFormat::NA4G, PixelFormat::NB4G}) {
+        for (const auto& [width, height] : {std::pair{62, 18}, {61, 17}}) {
+            TestFrame f = TestFrame::make(pixel, width, height, 10);
+            const int bits = f.frame.format.bitDepth(), unit = 1 << (bits - 8);
+            std::vector<Vec3> expected;
+            for (int y = 0; y < height; ++y) {
+                for (int x = 0; x < width; ++x) {
+                    const auto random = [&](int from, int to) { return unit * from + static_cast<int>(rng() % static_cast<unsigned>(unit * (to - from))); };
+                    const int luma = random(16, 236), cb = random(16, 241), cr = random(16, 241);
+                    f.setYcc(x, y, luma, cb, cr);
+                    if (f.frame.format.hasAlpha()) f.setAlpha(x, y, 255 * unit + unit - 1);
+                    expected.push_back(referenceRgb(Matrix::Bt709, bits, luma, cb, cr));
+                }
+            }
+            const Readback r = h.show(f.frame, {width, height}, plain());
+            CHECK_NEAR(worstError(r, [&](int x, int y) {
+                           const Vec3& e = expected[static_cast<std::size_t>(y * width + x)];
+                           return Pixel{e[0], e[1], e[2], 1};
+                       }), 0, 0.75 * kTenBit);
         }
     }
 }
@@ -277,7 +306,9 @@ TEST(hdr_tone_maps_to_the_reference) {
         std::vector<std::array<int, 3>> codes(64);
         for (auto& c : codes) {
             // Start from a valid R'G'B' so that nothing is clipped before tone mapping.
-            const Vec3 rgb = {rng() % 1000 / 1000.0 * 0.75, rng() % 1000 / 1000.0 * 0.75, rng() % 1000 / 1000.0 * 0.75};
+            const auto random = [&] { return static_cast<double>(rng() % 1000) / 1000 * 0.75; };
+            const double red = random(), green = random();
+            const Vec3 rgb = {red, green, random()};
             const Vec3 ycc = rgbToYcc(Matrix::Bt2020) * rgb;
             c = {static_cast<int>(256 * (16 + 219 * ycc[0])), static_cast<int>(256 * (128 + 224 * ycc[1])), static_cast<int>(256 * (128 + 224 * ycc[2]))};
         }
@@ -334,9 +365,9 @@ TEST(dither_is_unbiased_and_small) {
 TEST(alpha_comes_out_straight) {
     NoValidationErrors guard;
     GpuHarness& h = GpuHarness::get();
-    for (PixelFormat pixel : {PixelFormat::UYVA, PixelFormat::PA16}) {
-        const int unit = pixel == PixelFormat::PA16 ? 256 : 1, top = 256 * unit - 1;
+    for (PixelFormat pixel : {PixelFormat::UYVA, PixelFormat::PA16, PixelFormat::NB48, PixelFormat::NB4G}) {
         TestFrame f = TestFrame::make(pixel, 64, 4, 16);
+        const int unit = f.frame.format.bitDepth() == 16 ? 256 : 1, top = 256 * unit - 1;
         for (int y = 0; y < 4; ++y) for (int x = 0; x < 64; ++x) {
             f.setYcc(x, y, 150 * unit, 100 * unit, 160 * unit);
             f.setAlpha(x, y, top * x / 63);
@@ -488,7 +519,7 @@ TEST(enlarging_matches_the_reference_filter) {
     GpuHarness& h = GpuHarness::get();
     std::mt19937 rng(6);
     std::vector<double> noise(64 * 48);
-    for (double& v : noise) v = 0.2 + 0.6 * (rng() % 1000) / 1000.0;
+    for (double& v : noise) v = 0.2 + 0.6 * static_cast<double>(rng() % 1000) / 1000;
     const auto level = [&](int x, int y) { return noise[static_cast<std::size_t>(std::clamp(y, 0, 47) * 64 + std::clamp(x, 0, 63))]; };
     const Readback r = h.show(greyFrame(64, 48, level).frame, {101, 77}, plain());
     // The same two-pass filter, evaluated from the definition of the plan.
@@ -647,11 +678,12 @@ TEST(source_format_may_change_at_any_time) {
     NoValidationErrors guard;
     GpuHarness& h = GpuHarness::get();
     std::mt19937 rng(8);
-    const PixelFormat formats[] = {PixelFormat::UYVY, PixelFormat::P216, PixelFormat::UYVA, PixelFormat::PA16, PixelFormat::NV12, PixelFormat::BGRA};
-    for (int i = 0; i < 60; ++i) {
+    const PixelFormat formats[] = {PixelFormat::UYVY, PixelFormat::P216, PixelFormat::UYVA, PixelFormat::PA16,
+                                   PixelFormat::NV12, PixelFormat::BGRA, PixelFormat::NA48, PixelFormat::NB4G};
+    for (int i = 0; i < 80; ++i) {
         const int w = 2 * static_cast<int>(1 + rng() % 200), hgt = 2 * static_cast<int>(1 + rng() % 100);
         const FieldMode field = rng() % 3 ? FieldMode::Progressive : (rng() % 2 ? FieldMode::Field0 : FieldMode::Field1);
-        TestFrame f = TestFrame::make(formats[rng() % 6], w, hgt, static_cast<int>(rng() % 3) * 16, field);
+        TestFrame f = TestFrame::make(formats[rng() % 8], w, hgt, static_cast<int>(rng() % 3) * 16, field);
         f.frame.color = {static_cast<Matrix>(rng() % 3), static_cast<Transfer>(rng() % 3), static_cast<Primaries>(rng() % 2)};
         PictureSettings s;
         s.layout = static_cast<StereoLayout>(rng() % 3);

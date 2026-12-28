@@ -14,8 +14,15 @@ int bytesPerTexel(PlaneTexel texel) {
 }
 
 bool VideoFormat::hasAlpha() const {
-    return pixel == PixelFormat::UYVA || pixel == PixelFormat::PA16 || pixel == PixelFormat::BGRA ||
-           pixel == PixelFormat::RGBA;
+    switch (pixel) {
+        case PixelFormat::UYVA:
+        case PixelFormat::PA16:
+        case PixelFormat::BGRA:
+        case PixelFormat::RGBA:
+        case PixelFormat::NB48:
+        case PixelFormat::NB4G: return true;
+        default: return false;
+    }
 }
 
 bool VideoFormat::isRgb() const {
@@ -24,7 +31,13 @@ bool VideoFormat::isRgb() const {
 }
 
 int VideoFormat::bitDepth() const {
-    return pixel == PixelFormat::P216 || pixel == PixelFormat::PA16 ? 16 : 8;
+    switch (pixel) {
+        case PixelFormat::P216:
+        case PixelFormat::PA16:
+        case PixelFormat::NA4G:
+        case PixelFormat::NB4G: return 16;
+        default: return 8;
+    }
 }
 
 const char* toString(PixelFormat format) {
@@ -40,8 +53,56 @@ const char* toString(PixelFormat format) {
         case PixelFormat::BGRX: return "BGRX";
         case PixelFormat::RGBA: return "RGBA";
         case PixelFormat::RGBX: return "RGBX";
+        case PixelFormat::NA48: return "NA48";
+        case PixelFormat::NB48: return "NB48";
+        case PixelFormat::NA4G: return "NA4G";
+        case PixelFormat::NB4G: return "NB4G";
     }
     return "?";
+}
+
+const char* samplingOf(PixelFormat format) {
+    switch (format) {
+        case PixelFormat::UYVY:
+        case PixelFormat::UYVA:
+        case PixelFormat::P216:
+        case PixelFormat::PA16: return "4:2:2";
+        case PixelFormat::NV12:
+        case PixelFormat::I420:
+        case PixelFormat::YV12: return "4:2:0";
+        case PixelFormat::NA48:
+        case PixelFormat::NB48:
+        case PixelFormat::NA4G:
+        case PixelFormat::NB4G: return "4:4:4";
+        case PixelFormat::BGRA:
+        case PixelFormat::BGRX:
+        case PixelFormat::RGBA:
+        case PixelFormat::RGBX: return "RGB";
+    }
+    return "?";
+}
+
+int tightStride(PixelFormat format, int width) {
+    if (width <= 0 || width > kMaxFrameDimension) return 0;
+    const int even = (width + 1) / 2 * 2;  // Chroma is shared by pairs of pixels.
+    switch (format) {
+        case PixelFormat::UYVY:
+        case PixelFormat::UYVA:
+        case PixelFormat::P216:
+        case PixelFormat::PA16: return even * 2;
+        case PixelFormat::NV12:
+        case PixelFormat::I420:
+        case PixelFormat::YV12: return even;
+        case PixelFormat::NA48:
+        case PixelFormat::NB48: return width;
+        case PixelFormat::NA4G:
+        case PixelFormat::NB4G: return width * 2;
+        case PixelFormat::BGRA:
+        case PixelFormat::BGRX:
+        case PixelFormat::RGBA:
+        case PixelFormat::RGBX: return width * 4;
+    }
+    return 0;
 }
 
 std::optional<FramePlanes> describePlanes(const VideoFormat& f) {
@@ -92,6 +153,15 @@ std::optional<FramePlanes> describePlanes(const VideoFormat& f) {
         case PixelFormat::RGBX:
             add(PlaneTexel::RGBA8, 0, stride, f.width, f.height);
             break;
+        case PixelFormat::NA48:
+        case PixelFormat::NB48:
+        case PixelFormat::NA4G:
+        case PixelFormat::NB4G: {
+            const PlaneTexel texel = f.bitDepth() == 16 ? PlaneTexel::R16 : PlaneTexel::R8;
+            const std::size_t count = f.hasAlpha() ? 4 : 3;
+            for (std::size_t i = 0; i < count; ++i) add(texel, stride * lines * i, stride, f.width, f.height);
+            break;
+        }
     }
     for (int i = 0; i < p.count; ++i) {
         const PlaneLayout& plane = p.plane[static_cast<std::size_t>(i)];

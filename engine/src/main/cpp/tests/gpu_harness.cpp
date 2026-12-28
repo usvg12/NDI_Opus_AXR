@@ -100,11 +100,8 @@ Readback GpuHarness::draw(const Surface& s, const PictureSettings& settings) {
 // ---------------------------------------------------------------------------------------------------------
 
 TestFrame TestFrame::make(PixelFormat pixel, int width, int height, int padding, FieldMode field) {
-    int perPixel = 2;
-    if (pixel == PixelFormat::NV12 || pixel == PixelFormat::I420 || pixel == PixelFormat::YV12) perPixel = 1;
-    if (pixel == PixelFormat::BGRA || pixel == PixelFormat::BGRX || pixel == PixelFormat::RGBA || pixel == PixelFormat::RGBX) perPixel = 4;
     TestFrame t;
-    t.frame.format = {pixel, width, height, width * perPixel + padding, field};
+    t.frame.format = {pixel, width, height, tightStride(pixel, width) + padding, field};
     const auto planes = describePlanes(t.frame.format);
     REQUIRE(planes.has_value());
     t.frame.planes = *planes;
@@ -149,13 +146,21 @@ void TestFrame::setYcc(int x, int y, int luma, int cb, int cr) {
             put8(at(0, x, y, 1), luma);
             if (evenX && evenY) put8(at(1, x / 2, y / 2, 1), cb), put8(at(2, x / 2, y / 2, 1), cr);
             break;
+        case PixelFormat::NA48:
+        case PixelFormat::NB48:
+            put8(at(0, x, y, 1), luma), put8(at(1, x, y, 1), cb), put8(at(2, x, y, 1), cr);
+            break;
+        case PixelFormat::NA4G:
+        case PixelFormat::NB4G:
+            put16(at(0, x, y, 2), luma), put16(at(1, x, y, 2), cb), put16(at(2, x, y, 2), cr);
+            break;
         default: REQUIRE(false);
     }
 }
 
 void TestFrame::setAlpha(int x, int y, int alpha) {
-    const bool wide = frame.format.pixel == PixelFormat::PA16;
-    const PlaneLayout& p = frame.planes.plane[wide ? 2 : 1];
+    const bool wide = frame.format.bitDepth() == 16;
+    const PlaneLayout& p = frame.planes.plane[static_cast<std::size_t>(frame.planes.count - 1)];
     uint8_t* at = bytes.data() + p.offset + p.strideBytes * static_cast<std::size_t>(y) + static_cast<std::size_t>(x * (wide ? 2 : 1));
     if (wide) {
         const auto v = static_cast<uint16_t>(alpha);

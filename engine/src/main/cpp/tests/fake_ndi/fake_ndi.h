@@ -13,7 +13,7 @@ struct FakeVideoFrame {
     int width = 64;
     int height = 36;
     uint32_t fourCC = 0;       ///< 0 means UYVY.
-    int stride = 0;            ///< 0 means width * 2.
+    int stride = 0;            ///< 0 means width * 2; -1 means to say 0.
     int frameFormatType = 1;   ///< Progressive.
     int rateN = 60, rateD = 1;
     int64_t timestamp = 0;
@@ -35,6 +35,9 @@ public:
 
     virtual void reset() = 0;
 
+    /// What NDIlib_version() answers. The engine asks once, when it loads the library.
+    virtual void setVersion(const std::string& text) = 0;
+
     // What the network looks like.
     virtual void setSources(std::vector<std::pair<std::string, std::string>> nameAndUrl) = 0;
     virtual void setConnected(bool connected) = 0;
@@ -55,6 +58,9 @@ public:
     virtual int outstandingFrames() const = 0;   ///< Handed out and not yet returned.
     virtual int liveReceivers() const = 0;
     virtual int liveFinders() const = 0;
+    virtual int liveAdvertisers() const = 0;
+    virtual int advertisedReceivers() const = 0;
+    virtual std::string lastDiscoveryServer() const = 0;  ///< The one an advertiser was last created for.
     virtual int receiversCreated() const = 0;
     virtual int64_t captureCalls() const = 0;
     virtual int pendingVideo() const = 0;

@@ -34,7 +34,7 @@ fun DetailsTab(state: ScreenState, stats: ViewerStats, outputLatencyMs: Double, 
         Line(R.string.details_name, state.source.name)
         if (video != null) {
             Line(R.string.details_format, video.summary())
-            Line(R.string.details_samples, "${video.pixel}, ${video.bits}-bit")
+            Line(R.string.details_samples, "${video.sampling}, ${video.bits}-bit (${video.pixel})")
             Line(R.string.details_color, listOf(video.matrix, video.transfer, video.primaries).joinToString(" / "))
         }
         state.viewer.audio?.let { Line(R.string.tab_sound, it.summary()) }

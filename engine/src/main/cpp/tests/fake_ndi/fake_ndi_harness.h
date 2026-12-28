@@ -23,19 +23,26 @@ using namespace lp;
 
 /// Loads the fake runtime, and checks when done that the engine used it properly and gave everything back.
 struct FakeNdiHarness {
-    FakeNdiHarness() {
-        auto loaded = NdiRuntime::load({LP_FAKE_NDI_PATH});
-        REQUIRE(loaded.status == NdiRuntime::LoadStatus::Ok);
-        runtime = loaded.runtime;
-        void* library = dlopen(LP_FAKE_NDI_PATH, RTLD_NOW | RTLD_NOLOAD);
+    static constexpr const char* kVersion63 = "NDI SDK LINUX 12:51:52 Apr 13 2026 6.3.2.0";
+    static constexpr const char* kVersion64 = "NDI SDK LINUX 10:14:14 Nov 6 2026 6.4.0.2";
+
+    static constexpr int kColorFormatBest444 = 102;  // `best`, and native 4:4:4 besides. New in NDI 6.4.
+
+    explicit FakeNdiHarness(const char* version = kVersion64) {
+        void* library = dlopen(LP_FAKE_NDI_PATH, RTLD_NOW);  // The same one that the engine gets below.
         REQUIRE(library != nullptr);
         fake = reinterpret_cast<FakeNdiControl>(dlsym(library, "fake_ndi_control"))();
         fake->reset();
+        fake->setVersion(version);
+        auto loaded = NdiRuntime::load({LP_FAKE_NDI_PATH});
+        REQUIRE(loaded.status == NdiRuntime::LoadStatus::Ok);
+        runtime = loaded.runtime;
     }
     ~FakeNdiHarness() {
         CHECK_EQ(fake->outstandingFrames(), 0);
         CHECK_EQ(fake->liveReceivers(), 0);
         CHECK_EQ(fake->liveFinders(), 0);
+        CHECK_EQ(fake->liveAdvertisers(), 0);
         for (const std::string& problem : fake->misuse()) lptest::fail(__FILE__, __LINE__, "misuse of NDI: " + problem);
     }
     std::shared_ptr<NdiRuntime> runtime;

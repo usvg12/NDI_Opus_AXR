@@ -3,6 +3,8 @@
 #include <dlfcn.h>
 #include <unistd.h>
 
+#include <charconv>
+
 #include "core/base/log.h"
 
 namespace lp {
@@ -31,6 +33,22 @@ std::string resolve(void* handle, NdiApi& api) {
 }
 
 }  // namespace
+
+NdiVersion parseNdiVersion(std::string_view text) {
+    // It comes last, after a date and a time.
+    while (!text.empty()) {
+        const std::size_t space = text.find_last_of(" \t\r\n");
+        const std::string_view word = space == std::string_view::npos ? text : text.substr(space + 1);
+        text = text.substr(0, text.size() - word.size() - (space == std::string_view::npos ? 0 : 1));
+        const char* const end = word.data() + word.size();
+        NdiVersion v;
+        const auto major = std::from_chars(word.data(), end, v.major);
+        if (major.ec != std::errc() || major.ptr == end || *major.ptr != '.') continue;
+        const auto minor = std::from_chars(major.ptr + 1, end, v.minor);
+        if (minor.ec == std::errc() && v.major >= 0 && v.minor >= 0) return v;
+    }
+    return {};
+}
 
 NdiRuntime::LoadResult NdiRuntime::load(const std::vector<std::string>& candidates) {
     LoadResult result;
@@ -88,6 +106,7 @@ NdiRuntime::LoadResult NdiRuntime::load(const std::vector<std::string>& candidat
 NdiRuntime::NdiRuntime(NdiApi api) : api_(api) {
     const char* version = api_.version();
     version_ = version ? version : "unknown";
+    parsedVersion_ = parseNdiVersion(version_);
 }
 
 NdiRuntime::~NdiRuntime() { api_.destroy(); }

@@ -22,8 +22,16 @@ UnpackLayout layoutOf(PixelFormat format) {
         case PixelFormat::NV12: return UnpackLayout::SemiPlanar420;
         case PixelFormat::I420:
         case PixelFormat::YV12: return UnpackLayout::Planar420;
-        default: return UnpackLayout::Rgba;
+        case PixelFormat::NA48:
+        case PixelFormat::NB48:
+        case PixelFormat::NA4G:
+        case PixelFormat::NB4G: return UnpackLayout::Planar444;
+        case PixelFormat::BGRA:
+        case PixelFormat::BGRX:
+        case PixelFormat::RGBA:
+        case PixelFormat::RGBX: break;
     }
+    return UnpackLayout::Rgba;
 }
 
 }  // namespace

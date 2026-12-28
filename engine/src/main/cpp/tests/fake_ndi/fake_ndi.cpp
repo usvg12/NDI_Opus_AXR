@@ -31,6 +31,10 @@ struct Receiver {
     std::string source;
 };
 
+struct Advertiser {
+    std::set<NDIlib_recv_instance_t> receivers;
+};
+
 struct PendingAudio {
     int sampleRate, channels, samples;
     float value;
@@ -92,8 +96,11 @@ public:
         tally_ = {false, false};
         ptzLog_.clear();
         ptzTargets_.clear();
+        lastServer_.clear();
         cv_.notify_all();
     }
+
+    void setVersion(const std::string& text) override { set(version_, text); }
 
     void setSources(std::vector<std::pair<std::string, std::string>> s) override {
         std::lock_guard lock(mutex_);
@@ -135,6 +142,15 @@ public:
     int outstandingFrames() const override { return get([&] { return static_cast<int>(loans_.size()); }); }
     int liveReceivers() const override { return get([&] { return static_cast<int>(receivers_.size()); }); }
     int liveFinders() const override { return get([&] { return static_cast<int>(finders_.size()); }); }
+    int liveAdvertisers() const override { return get([&] { return static_cast<int>(advertisers_.size()); }); }
+    int advertisedReceivers() const override {
+        return get([&] {
+            std::size_t n = 0;
+            for (const auto& [key, advertiser] : advertisers_) n += advertiser->receivers.size();
+            return static_cast<int>(n);
+        });
+    }
+    std::string lastDiscoveryServer() const override { return get([&] { return lastServer_; }); }
     int receiversCreated() const override { return get([&] { return receiversCreated_; }); }
     int64_t captureCalls() const override { return get([&] { return captureCalls_; }); }
     int pendingVideo() const override { return get([&] { return static_cast<int>(video_.size()); }); }
@@ -150,6 +166,7 @@ public:
     // The NDI side
 
     bool initialize() { return get([&] { return !initializeFails_; }); }
+    const char* version() { return get([&] { return version_.c_str(); }); }
 
     NDIlib_find_instance_t findCreate() {
         std::lock_guard lock(mutex_);
@@ -219,7 +236,40 @@ public:
             if (loan.owner == p) misuse_.push_back("destroyed a receiver while its frames were in use");
         }
         if (capturing_.count(p)) misuse_.push_back("destroyed a receiver during a capture");
+        for (const auto& [key, advertiser] : advertisers_) {
+            if (advertiser->receivers.count(p)) misuse_.push_back("destroyed a receiver that is still advertised");
+        }
         if (!receivers_.erase(p)) misuse_.push_back("destroyed an unknown receiver");
+    }
+
+    NDIlib_recv_advertiser_instance_t advertiserCreate(const NDIlib_recv_advertiser_create_t* settings) {
+        std::lock_guard lock(mutex_);
+        lastServer_ = settings && settings->p_url_address ? settings->p_url_address : "";
+        auto advertiser = std::make_unique<Advertiser>();
+        auto* raw = reinterpret_cast<NDIlib_recv_advertiser_instance_t>(advertiser.get());
+        advertisers_[raw] = std::move(advertiser);
+        return raw;
+    }
+
+    void advertiserDestroy(NDIlib_recv_advertiser_instance_t p) {
+        std::lock_guard lock(mutex_);
+        const auto it = advertisers_.find(p);
+        if (it == advertisers_.end()) {
+            misuse_.push_back("destroyed an unknown advertiser");
+            return;
+        }
+        if (!it->second->receivers.empty()) misuse_.push_back("destroyed an advertiser that still had receivers");
+        advertisers_.erase(it);
+    }
+
+    bool advertise(NDIlib_recv_advertiser_instance_t p, NDIlib_recv_instance_t receiver, bool add) {
+        std::lock_guard lock(mutex_);
+        const auto it = advertisers_.find(p);
+        if (it == advertisers_.end() || !receivers_.count(receiver)) {
+            misuse_.push_back("advertised something unknown");
+            return false;
+        }
+        return add ? it->second->receivers.insert(receiver).second : it->second->receivers.erase(receiver) > 0;
     }
 
     NDIlib_frame_type_e capture(NDIlib_recv_instance_t p, NDIlib_video_frame_v2_t* v, NDIlib_audio_frame_v3_t* a,
@@ -328,10 +378,10 @@ private:
         const FakeVideoFrame f = video_.front();
         video_.pop_front();
         const auto fourCC = f.fourCC ? static_cast<NDIlib_FourCC_video_type_e>(f.fourCC) : NDIlib_FourCC_video_type_UYVY;
-        const int stride = f.stride ? f.stride : static_cast<int>(static_cast<unsigned>(f.width) * 2);  // May wrap: some tests want that.
+        const int stride = f.stride > 0 ? f.stride : static_cast<int>(static_cast<unsigned>(f.width) * 2);  // May wrap: some tests want that.
         const bool sane = f.width > 0 && f.height > 0 && f.width <= 8192 && f.height <= 8192 && stride > 0;
-        // Formats with extra planes need more than stride * height; three times is enough for all of them.
-        const std::size_t bytes = sane ? static_cast<std::size_t>(stride) * static_cast<std::size_t>(f.height) * 3 : 16;
+        // Formats with extra planes need more than stride * height; four times is enough for all of them.
+        const std::size_t bytes = sane ? static_cast<std::size_t>(stride) * static_cast<std::size_t>(f.height) * 4 : 16;
         uint8_t* data = lend(p, bytes, f.metadata);
         std::memset(data, f.fill, bytes);
         v = {};
@@ -344,7 +394,7 @@ private:
         v.frame_format_type = static_cast<NDIlib_frame_format_type_e>(f.frameFormatType);
         v.timecode = f.timestamp;
         v.timestamp = f.timestamp;
-        v.line_stride_in_bytes = stride;
+        v.line_stride_in_bytes = f.stride < 0 ? 0 : stride;
         v.p_data = data;
         v.p_metadata = f.metadata.empty() ? nullptr : loans_[data].metadata.c_str();
         if (f.nullData) {
@@ -399,6 +449,9 @@ private:
     std::multiset<NDIlib_recv_instance_t> capturing_;
     std::map<const void*, Loan> loans_;
     std::set<const char*> strings_;
+    std::map<NDIlib_recv_advertiser_instance_t, std::unique_ptr<Advertiser>> advertisers_;
+    std::string lastServer_;
+    std::string version_ = "NDI SDK FAKE 00:00:00 Jan 1 2026 6.4.0.0";
     int receiversCreated_ = 0;
     int64_t captureCalls_ = 0;
     std::vector<std::string> misuse_;
@@ -418,7 +471,7 @@ FAKE_EXPORT FakeNdi* fake_ndi_control() { return &fake(); }
 
 FAKE_EXPORT bool NDIlib_initialize(void) { return fake().initialize(); }
 FAKE_EXPORT void NDIlib_destroy(void) {}
-FAKE_EXPORT const char* NDIlib_version(void) { return "FAKE NDI 0.0"; }
+FAKE_EXPORT const char* NDIlib_version(void) { return fake().version(); }
 FAKE_EXPORT bool NDIlib_is_supported_CPU(void) { return true; }
 
 FAKE_EXPORT NDIlib_find_instance_t NDIlib_find_create_v2(const NDIlib_find_create_t*) { return fake().findCreate(); }
@@ -430,6 +483,16 @@ FAKE_EXPORT bool NDIlib_find_wait_for_sources(NDIlib_find_instance_t p, uint32_t
 
 FAKE_EXPORT NDIlib_recv_instance_t NDIlib_recv_create_v3(const NDIlib_recv_create_v3_t* s) { return fake().recvCreate(s); }
 FAKE_EXPORT void NDIlib_recv_destroy(NDIlib_recv_instance_t p) { fake().recvDestroy(p); }
+FAKE_EXPORT NDIlib_recv_advertiser_instance_t NDIlib_recv_advertiser_create(const NDIlib_recv_advertiser_create_t* s) {
+    return fake().advertiserCreate(s);
+}
+FAKE_EXPORT void NDIlib_recv_advertiser_destroy(NDIlib_recv_advertiser_instance_t p) { fake().advertiserDestroy(p); }
+FAKE_EXPORT bool NDIlib_recv_advertiser_add_receiver(NDIlib_recv_advertiser_instance_t p, NDIlib_recv_instance_t r, bool, bool, const char*) {
+    return fake().advertise(p, r, true);
+}
+FAKE_EXPORT bool NDIlib_recv_advertiser_del_receiver(NDIlib_recv_advertiser_instance_t p, NDIlib_recv_instance_t r) {
+    return fake().advertise(p, r, false);
+}
 FAKE_EXPORT NDIlib_frame_type_e NDIlib_recv_capture_v3(NDIlib_recv_instance_t p, NDIlib_video_frame_v2_t* v,
                                                        NDIlib_audio_frame_v3_t* a, NDIlib_metadata_frame_t* m, uint32_t ms) {
     return fake().capture(p, v, a, m, ms);

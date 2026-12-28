@@ -16,9 +16,10 @@ const int kSemiPlanar422 = 1;  // Y; CbCr at half width.
 const int kSemiPlanar420 = 2;  // Y; CbCr at half width and height.
 const int kPlanar420 = 3;      // Y; Cb; Cr.
 const int kRgba = 4;
+const int kPlanar444 = 5;      // Y; Cb; Cr, all at full size.
 
 const int kAlphaOpaque = 0;
-const int kAlphaPlane = 1;     // In plane 1 (packed) or 2 (semi-planar).
+const int kAlphaPlane = 1;     // The last plane: 1 (packed), 2 (semi-planar) or 3 (planar).
 const int kAlphaTexel = 2;     // The fourth component of an RGBA texel.
 
 const int kToneNone = 0;       // The surface takes the signal as it is.
@@ -38,6 +39,7 @@ layout(constant_id = 5) const bool kSixteenBit = false;
 layout(set = 0, binding = 0) uniform highp usampler2D plane0;
 layout(set = 0, binding = 1) uniform highp usampler2D plane1;
 layout(set = 0, binding = 2) uniform highp usampler2D plane2;
+layout(set = 0, binding = 3) uniform highp usampler2D plane3;
 
 layout(location = 0) out vec4 color;
 
@@ -45,7 +47,9 @@ const float kUnit = kSixteenBit ? 1.0 / 65535.0 : 1.0 / 255.0;
 
 vec2 chromaAt(int x, int y) {
     if (kLayout == kPacked422) return vec2(texelFetch(plane0, ivec2(x, y), 0).rb);
-    if (kLayout == kPlanar420) return vec2(texelFetch(plane1, ivec2(x, y), 0).r, texelFetch(plane2, ivec2(x, y), 0).r);
+    if (kLayout == kPlanar420 || kLayout == kPlanar444) {
+        return vec2(texelFetch(plane1, ivec2(x, y), 0).r, texelFetch(plane2, ivec2(x, y), 0).r);
+    }
     return vec2(texelFetch(plane1, ivec2(x, y), 0).rg);
 }
 
@@ -64,6 +68,7 @@ vec2 chromaRow(ivec2 at, int row) {
 }
 
 vec2 chroma(ivec2 at) {
+    if (kLayout == kPlanar444) return chromaAt(at.x, at.y);
     if (kLayout != kSemiPlanar420 && kLayout != kPlanar420) return chromaRow(at, at.y);
     // 4:2:0 chroma lies between pairs of lines: three quarters of the nearer row and a quarter of the other.
     int near = at.y >> 1;
@@ -110,7 +115,9 @@ void main() {
         }
         samples = vec3(luma, chroma(at)) * kUnit;
         if (kAlpha == kAlphaPlane) {
-            alpha = float(kLayout == kPacked422 ? texelFetch(plane1, at, 0).r : texelFetch(plane2, at, 0).r) * kUnit;
+            if (kLayout == kPacked422) alpha = float(texelFetch(plane1, at, 0).r) * kUnit;
+            else if (kLayout == kPlanar444) alpha = float(texelFetch(plane3, at, 0).r) * kUnit;
+            else alpha = float(texelFetch(plane2, at, 0).r) * kUnit;
         }
     }
 

@@ -46,7 +46,9 @@ struct PictureSettings {
 };
 
 // Values of the specialisation constants in unpack.frag.
-enum class UnpackLayout : int32_t { Packed422 = 0, SemiPlanar422 = 1, SemiPlanar420 = 2, Planar420 = 3, Rgba = 4 };
+enum class UnpackLayout : int32_t {
+    Packed422 = 0, SemiPlanar422 = 1, SemiPlanar420 = 2, Planar420 = 3, Rgba = 4, Planar444 = 5
+};
 enum class UnpackAlpha : int32_t { Opaque = 0, Plane = 1, Texel = 2 };
 enum class ToneMode : int32_t { None = 0, Gamma = 1, Gamut = 2, HlgToPq = 3, PqToSdr = 4, HlgToSdr = 5 };
 

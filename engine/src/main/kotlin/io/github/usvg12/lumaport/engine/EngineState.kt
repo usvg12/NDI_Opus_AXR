@@ -96,7 +96,10 @@ data class VideoInfo(
     val height: Int,
     val fps: Double,
     val interlaced: Boolean,
+    /** NDI's name for the arrangement of the samples, such as "UYVY". */
     val pixel: String,
+    /** How much colour detail there is: "4:2:2" and the like, or "RGB". */
+    val sampling: String,
     val bits: Int,
     val alpha: Boolean,
     val matrix: String,

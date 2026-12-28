@@ -11,7 +11,10 @@
 
 namespace lp {
 
-enum class PixelFormat : uint8_t { UYVY, UYVA, P216, PA16, NV12, I420, YV12, BGRA, BGRX, RGBA, RGBX };
+enum class PixelFormat : uint8_t {
+    UYVY, UYVA, P216, PA16, NV12, I420, YV12, BGRA, BGRX, RGBA, RGBX,
+    NA48, NB48, NA4G, NB4G,  ///< 4:4:4 in separate planes: 8 bits, 8 with alpha, 16, 16 with alpha.
+};
 
 /// How the lines of a frame relate to the picture.
 enum class FieldMode : uint8_t {
@@ -42,7 +45,7 @@ struct PlaneLayout {
 };
 
 struct FramePlanes {
-    static constexpr int kMax = 3;
+    static constexpr int kMax = 4;
     std::array<PlaneLayout, kMax> plane;
     int count = 0;
     bool operator==(const FramePlanes&) const = default;
@@ -65,9 +68,15 @@ struct VideoFormat {
 
 const char* toString(PixelFormat format);
 
+/// "4:2:2" and the like, or "RGB": how much colour detail the format carries.
+const char* samplingOf(PixelFormat format);
+
 /// The largest width or height accepted from the network. Well above anything NDI carries, and low enough that
 /// no size computation can overflow.
 inline constexpr int kMaxFrameDimension = 16384;
+
+/// Bytes from one line to the next if there is no padding, or 0 for a nonsensical width.
+int tightStride(PixelFormat format, int width);
 
 /// Works out where each plane is, or returns nullopt if the description is not self-consistent. Frames that
 /// fail this are never touched.

@@ -21,10 +21,14 @@ uint8_t lumaAt(const VideoFrame& f, int x, int y) {
         case PixelFormat::UYVY:
         case PixelFormat::UYVA: return row[x * 2 + 1];
         case PixelFormat::P216:
-        case PixelFormat::PA16: return row[x * 2 + 1];  // The high byte of a little-endian sample.
+        case PixelFormat::PA16:
+        case PixelFormat::NA4G:
+        case PixelFormat::NB4G: return row[x * 2 + 1];  // The high byte of a little-endian sample.
         case PixelFormat::NV12:
         case PixelFormat::I420:
-        case PixelFormat::YV12: return row[x];
+        case PixelFormat::YV12:
+        case PixelFormat::NA48:
+        case PixelFormat::NB48: return row[x];
         case PixelFormat::BGRA:
         case PixelFormat::BGRX:
         case PixelFormat::RGBA:

@@ -264,7 +264,7 @@ TEST(player_applies_options) {
     rig.player->setOptions(o);
     rig.player->open(kCamera);
     REQUIRE(rig.goLive());
-    CHECK_EQ(rig.ndi.fake->lastReceiver().colorFormat, static_cast<int>(NDIlib_recv_color_format_best));
+    CHECK_EQ(rig.ndi.fake->lastReceiver().colorFormat, lptest::FakeNdiHarness::kColorFormatBest444);
     CHECK(rig.ndi.fake->lastReceiver().allowFields);
     CHECK_EQ(rig.player->stats().pacingDelayMs, 0);  // Nobody is waiting, whatever the pacer has in mind.
 

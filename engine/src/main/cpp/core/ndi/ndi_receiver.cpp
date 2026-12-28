@@ -19,6 +19,14 @@ constexpr const char* kTag = "NdiReceiver";
 // long it takes to stop.
 constexpr uint32_t kCaptureTimeoutMs = 100;
 
+// NDI 6.4 brought these; the headers in third_party are older.
+constexpr NdiVersion kNdi64{6, 4};
+constexpr auto kColorFormatBest444 = static_cast<NDIlib_recv_color_format_e>(102);
+constexpr uint32_t kFourCcNA48 = NDI_LIB_FOURCC('N', 'A', '4', '8');
+constexpr uint32_t kFourCcNB48 = NDI_LIB_FOURCC('N', 'B', '4', '8');
+constexpr uint32_t kFourCcNA4G = NDI_LIB_FOURCC('N', 'A', '4', 'G');
+constexpr uint32_t kFourCcNB4G = NDI_LIB_FOURCC('N', 'B', '4', 'G');
+
 // Senders may annotate only some frames, so colour information stays in force for a little while.
 constexpr int64_t kColorInfoLifetimeNs = 500 * kNsPerMs;
 
@@ -34,7 +42,7 @@ private:
 };
 
 std::optional<PixelFormat> toPixelFormat(NDIlib_FourCC_video_type_e fourCC) {
-    switch (fourCC) {
+    switch (static_cast<uint32_t>(fourCC)) {
         case NDIlib_FourCC_video_type_UYVY: return PixelFormat::UYVY;
         case NDIlib_FourCC_video_type_UYVA: return PixelFormat::UYVA;
         case NDIlib_FourCC_video_type_P216: return PixelFormat::P216;
@@ -46,6 +54,10 @@ std::optional<PixelFormat> toPixelFormat(NDIlib_FourCC_video_type_e fourCC) {
         case NDIlib_FourCC_video_type_BGRX: return PixelFormat::BGRX;
         case NDIlib_FourCC_video_type_RGBA: return PixelFormat::RGBA;
         case NDIlib_FourCC_video_type_RGBX: return PixelFormat::RGBX;
+        case kFourCcNA48: return PixelFormat::NA48;
+        case kFourCcNB48: return PixelFormat::NB48;
+        case kFourCcNA4G: return PixelFormat::NA4G;
+        case kFourCcNB4G: return PixelFormat::NB4G;
         default: return std::nullopt;
     }
 }
@@ -79,8 +91,10 @@ std::unique_ptr<NdiReceiver> NdiReceiver::create(std::shared_ptr<NdiRuntime> run
     NDIlib_recv_create_v3_t settings;
     settings.source_to_connect_to.p_ndi_name = options.source.name.c_str();
     settings.source_to_connect_to.p_url_address = options.source.url.empty() ? nullptr : options.source.url.c_str();
-    settings.color_format = options.precision == Precision::Best ? NDIlib_recv_color_format_best
-                                                                 : NDIlib_recv_color_format_fastest;
+    // Older runtimes do not know the 4:4:4 variant, which otherwise delivers just what `best` does.
+    if (options.precision == Precision::Fastest) settings.color_format = NDIlib_recv_color_format_fastest;
+    else if (runtime->isAtLeast(kNdi64)) settings.color_format = kColorFormatBest444;
+    else settings.color_format = NDIlib_recv_color_format_best;
     switch (options.bandwidth) {
         case Bandwidth::Full: settings.bandwidth = NDIlib_recv_bandwidth_highest; break;
         case Bandwidth::Preview: settings.bandwidth = NDIlib_recv_bandwidth_lowest; break;
@@ -117,8 +131,11 @@ NdiReceiver::NdiReceiver(std::shared_ptr<NdiRuntime> runtime, std::shared_ptr<Re
     sendMetadata(*handle_, "<ndi_video_codec type=\"hardware\"/>");
 
     // Advertising is only possible through a discovery server, and creating an advertiser without one blocks.
+    // Before 6.4, destroying one can bring down the whole process ("fixed a crash that could occur when
+    // destroying NDI sender or receiver advertisers and listeners", its release notes say). Being listed in a
+    // monitoring tool is not worth that.
     const std::string servers = normalizeHostList(options.discoveryServers);
-    if (!servers.empty() && api.recv_advertiser_create && api.recv_advertiser_destroy &&
+    if (!servers.empty() && runtime_->isAtLeast(kNdi64) && api.recv_advertiser_create && api.recv_advertiser_destroy &&
         api.recv_advertiser_add_receiver && api.recv_advertiser_del_receiver) {
         NDIlib_recv_advertiser_create_t advertiser;
         advertiser.p_url_address = servers.c_str();
@@ -188,7 +205,9 @@ std::optional<VideoFrame> NdiReceiver::wrap(const NDIlib_video_frame_v2_t& raw, 
     const auto field = toFieldMode(raw.frame_format_type);
     VideoFrame frame;
     if (pixel && field && raw.p_data) {
-        frame.format = {*pixel, raw.xres, raw.yres, raw.line_stride_in_bytes, *field};
+        // The headers allow a stride of 0 for lines without padding.
+        const int stride = raw.line_stride_in_bytes ? raw.line_stride_in_bytes : tightStride(*pixel, raw.xres);
+        frame.format = {*pixel, raw.xres, raw.yres, stride, *field};
         if (auto planes = describePlanes(frame.format)) {
             frame.planes = *planes;
             frame.color = resolveColor(raw.p_metadata, arrivalNs, frame.colorFromMetadata);

@@ -89,9 +89,35 @@ TEST(plane_layouts_follow_the_ndi_documentation) {
     CHECK_EQ(uyva->plane[0].width, 961);
     CHECK_EQ(uyva->plane[1].offset, std::size_t{3872 * 1082});
     CHECK_EQ(uyva->plane[1].strideBytes, std::size_t{1936});
+    const auto nb4g = describePlanes({PixelFormat::NB4G, 1366, 768, 2752, FieldMode::Progressive});
+    REQUIRE(nb4g.has_value());
+    CHECK_EQ(nb4g->count, 4);
+    for (std::size_t i = 0; i < 4; ++i) {
+        CHECK_EQ(nb4g->plane[i].offset, i * 2752 * 768);
+        CHECK_EQ(nb4g->plane[i].width, 1366);
+        CHECK_EQ(nb4g->plane[i].height, 768);
+        CHECK_EQ(nb4g->plane[i].strideBytes, std::size_t{2752});
+    }
+    CHECK(!describePlanes({PixelFormat::NB4G, 1366, 768, 2730, FieldMode::Progressive}));
+    const auto na48 = describePlanes({PixelFormat::NA48, 1366, 768, 1366, FieldMode::Progressive});
+    REQUIRE(na48.has_value());
+    CHECK_EQ(na48->count, 3);
+    CHECK(na48->plane[2].texel == PlaneTexel::R8 && na48->plane[2].offset == std::size_t{2 * 1366 * 768});
     const auto yv12 = describePlanes({PixelFormat::YV12, 640, 480, 640, FieldMode::Progressive});
     REQUIRE(yv12.has_value());
     CHECK(yv12->plane[1].offset > yv12->plane[2].offset);  // Cb is stored second.
+}
+
+TEST(tight_strides_fit_and_nothing_less_does) {
+    for (int i = 0; i <= static_cast<int>(PixelFormat::NB4G); ++i) {
+        const auto pixel = static_cast<PixelFormat>(i);
+        for (int width : {2, 64, 1366, 1920, 1921, kMaxFrameDimension}) {
+            const int stride = tightStride(pixel, width);
+            CHECK(describePlanes({pixel, width, 8, stride, FieldMode::Progressive}).has_value());
+            CHECK(!describePlanes({pixel, width, 8, stride - 1, FieldMode::Progressive}).has_value());
+        }
+        for (int width : {0, -4, kMaxFrameDimension + 1, 1 << 30}) CHECK_EQ(tightStride(pixel, width), 0);
+    }
 }
 
 TEST(nonsense_frame_descriptions_are_rejected) {

@@ -77,6 +77,21 @@ TEST(runtime_that_refuses_to_start_is_reported) {
     h.fake->failInitialize(false);
 }
 
+TEST(runtime_version_is_understood) {
+    CHECK(parseNdiVersion(Harness::kVersion63) == (NdiVersion{6, 3}));
+    CHECK(parseNdiVersion(Harness::kVersion64) == (NdiVersion{6, 4}));
+    CHECK(parseNdiVersion("NDI SDK ANDROID 01:02:03 Dec  1 2027 10.12.1.0\n") == (NdiVersion{10, 12}));
+    CHECK(parseNdiVersion("6.4") == (NdiVersion{6, 4}));
+    CHECK(parseNdiVersion("6.5.0-beta") == (NdiVersion{6, 5}));
+    for (const char* text : {"", " ", "unknown", "NDI SDK 12:51:52 Apr 13 2026", "6", "6.", ".4", "-6.4", "6.-4", "99999999999.4", "v6.4"}) {
+        CHECK(parseNdiVersion(text) == NdiVersion{});
+    }
+    CHECK((NdiVersion{6, 10} > NdiVersion{6, 4}) && (NdiVersion{7, 0} > NdiVersion{6, 4}) && (NdiVersion{5, 6} < NdiVersion{6, 4}));
+    Harness h(Harness::kVersion63);
+    CHECK(h.runtime->isAtLeast({6, 3}));
+    CHECK(!h.runtime->isAtLeast({6, 4}));
+}
+
 TEST(finder_reports_changes_sorted_and_unique) {
     Harness h;
     std::mutex m;
@@ -117,7 +132,7 @@ TEST(receiver_asks_for_what_it_needs) {
         const FakeReceiverSettings s = h.fake->lastReceiver();
         CHECK_EQ(s.sourceName, std::string("CAM (1)"));
         CHECK_EQ(s.sourceUrl, std::string("127.0.0.1:5961"));
-        CHECK_EQ(s.colorFormat, static_cast<int>(NDIlib_recv_color_format_best));
+        CHECK_EQ(s.colorFormat, Harness::kColorFormatBest444);
         CHECK_EQ(s.bandwidth, static_cast<int>(NDIlib_recv_bandwidth_highest));
         CHECK(s.allowFields);
         REQUIRE(h.fake->connectionMetadata().size() == 1);
@@ -130,6 +145,37 @@ TEST(receiver_asks_for_what_it_needs) {
     auto receiver = NdiReceiver::create(h.runtime, options, r);
     CHECK_EQ(h.fake->lastReceiver().colorFormat, static_cast<int>(NDIlib_recv_color_format_fastest));
     CHECK_EQ(h.fake->lastReceiver().bandwidth, static_cast<int>(NDIlib_recv_bandwidth_lowest));
+}
+
+TEST(older_runtimes_are_only_asked_for_what_they_know) {
+    for (const char* version : {Harness::kVersion63, "something else"}) {
+        Harness h(version);
+        Recorder r;
+        auto receiver = NdiReceiver::create(h.runtime, optionsFor("CAM (1)"), r);
+        CHECK_EQ(h.fake->lastReceiver().colorFormat, static_cast<int>(NDIlib_recv_color_format_best));
+    }
+}
+
+TEST(receiver_is_advertised_only_where_that_cannot_crash) {
+    for (const bool safe : {false, true}) {
+        Harness h(safe ? Harness::kVersion64 : Harness::kVersion63);
+        Recorder r;
+        auto options = optionsFor("CAM (1)");
+        {
+            auto receiver = NdiReceiver::create(h.runtime, options, r);
+            CHECK_EQ(h.fake->liveAdvertisers(), 0);  // Creating one without a server would block.
+        }
+        options.discoveryServers = " 10.0.0.5 ; studio:5959";
+        auto receiver = NdiReceiver::create(h.runtime, options, r);
+        CHECK_EQ(h.fake->advertisedReceivers(), safe ? 1 : 0);
+        CHECK_EQ(h.fake->lastDiscoveryServer(), std::string(safe ? "10.0.0.5,studio:5959" : ""));
+        h.fake->pushVideo({});
+        REQUIRE(eventually([&] { return r.frameCount() == 1; }));
+        receiver.reset();
+        CHECK_EQ(h.fake->liveAdvertisers(), 0);  // Although a frame still keeps the receiver itself alive.
+        CHECK_EQ(h.fake->liveReceivers(), 1);
+        r.frames.clear();
+    }
 }
 
 TEST(receiver_creation_failure_is_survivable) {
@@ -172,6 +218,49 @@ TEST(frames_arrive_intact_and_may_outlive_the_receiver) {
     CHECK_EQ(h.fake->liveReceivers(), 0);
 }
 
+TEST(full_chroma_formats_are_recognised) {
+    Harness h;
+    Recorder r;
+    auto receiver = NdiReceiver::create(h.runtime, optionsFor("PC (Screen)"), r);
+    const struct { uint32_t fourCC; PixelFormat pixel; int bits; bool alpha; int planes; } cases[] = {
+        {942948686, PixelFormat::NA48, 8, false, 3},   // The values that NDI 6.4's own headers have.
+        {942948942, PixelFormat::NB48, 8, true, 4},
+        {1194606926, PixelFormat::NA4G, 16, false, 3},
+        {1194607182, PixelFormat::NB4G, 16, true, 4},
+    };
+    for (const auto& c : cases) {
+        FakeVideoFrame f;
+        f.fourCC = c.fourCC;
+        f.width = 1366;
+        f.height = 768;
+        f.stride = 2752;
+        h.fake->pushVideo(f);
+    }
+    REQUIRE(eventually([&] { return r.frameCount() == 4; }));
+    for (std::size_t i = 0; i < 4; ++i) {
+        const VideoFrame& v = r.frames[i];
+        CHECK_EQ(v.format.pixel, cases[i].pixel);
+        CHECK_EQ(v.format.bitDepth(), cases[i].bits);
+        CHECK_EQ(v.format.hasAlpha(), cases[i].alpha);
+        CHECK_EQ(v.planes.count, cases[i].planes);
+        CHECK_EQ(std::string(samplingOf(v.format.pixel)), std::string("4:4:4"));
+    }
+    r.frames.clear();
+}
+
+TEST(lines_without_padding_may_have_no_stride) {
+    Harness h;
+    Recorder r;
+    auto receiver = NdiReceiver::create(h.runtime, optionsFor("CAM (1)"), r);
+    FakeVideoFrame f;
+    f.stride = -1;
+    h.fake->pushVideo(f);
+    REQUIRE(eventually([&] { return r.frameCount() == 1; }));
+    CHECK_EQ(r.frames[0].format.strideBytes, 128);
+    CHECK_EQ(r.frames[0].planes.plane[0].strideBytes, std::size_t{128});
+    r.frames.clear();
+}
+
 TEST(malformed_frames_are_returned_not_shown) {
     Harness h;
     Recorder r;
@@ -185,12 +274,13 @@ TEST(malformed_frames_are_returned_not_shown) {
     push([](auto& f) { f.height = -5; });
     push([](auto& f) { f.stride = 3; });
     push([](auto& f) { f.width = 1 << 30; });
+    push([](auto& f) { f.width = 1 << 30; f.stride = -1; });
     push([](auto& f) { f.fourCC = 0x12345678; });
     push([](auto& f) { f.frameFormatType = 77; });
     push([](auto& f) { f.nullData = true; });
     push([](auto&) {});
     REQUIRE(eventually([&] { return r.frameCount() == 1; }));
-    CHECK_EQ(receiver->health().rejectedFrames, int64_t{7});
+    CHECK_EQ(receiver->health().rejectedFrames, int64_t{8});
     CHECK_EQ(h.fake->outstandingFrames(), 1);
 }
 

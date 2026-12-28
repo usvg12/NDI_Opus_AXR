@@ -1,7 +1,9 @@
 #pragma once
 
+#include <compare>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // The headers come from the vendor; silence their style, not ours.
@@ -60,6 +62,15 @@ struct NdiApi {
 #undef X
 };
 
+struct NdiVersion {
+    int major = 0, minor = 0;
+    auto operator<=>(const NdiVersion&) const = default;
+};
+
+/// Finds the version in the runtime's description of itself, "NDI SDK LINUX 10:14:14 Nov 6 2026 6.4.0.2".
+/// 0.0, older than anything, if there is none.
+NdiVersion parseNdiVersion(std::string_view text);
+
 /// The NDI runtime library, opened at run time.
 ///
 /// The library stays mapped for the life of the process: it owns threads whose code must not disappear.
@@ -89,12 +100,14 @@ public:
 
     const NdiApi& api() const { return api_; }
     const std::string& version() const { return version_; }
+    bool isAtLeast(NdiVersion wanted) const { return parsedVersion_ >= wanted; }
 
 private:
     explicit NdiRuntime(NdiApi api);
 
     NdiApi api_;
     std::string version_;
+    NdiVersion parsedVersion_;
 };
 
 const char* toString(NdiRuntime::LoadStatus status);

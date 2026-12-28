@@ -33,7 +33,7 @@ private:
 class NdiReceiver final : public StreamSource {
 public:
     enum class Precision {
-        Best,     ///< 16-bit 4:2:2 where the source allows it. Needed for HDR.
+        Best,     ///< 16 bits where the source allows it, needed for HDR; and 4:4:4 if that is what it sends.
         Fastest,  ///< 8-bit 4:2:2: half the memory traffic.
     };
     enum class Bandwidth { Full, Preview, AudioOnly };
@@ -45,7 +45,7 @@ public:
         bool audio = true;
         std::string receiverName = "LumaPort";
         std::string productVersion = "1.0";
-        std::string discoveryServers;  ///< When set, the receiver is advertised there for monitoring.
+        std::string discoveryServers;  ///< When set, the receiver is advertised there for monitoring if that is safe.
     };
 
     /// Returns null if the runtime refuses to create a receiver. `listener` must outlive the result.

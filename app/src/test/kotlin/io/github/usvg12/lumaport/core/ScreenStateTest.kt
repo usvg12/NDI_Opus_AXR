@@ -20,7 +20,7 @@ class ScreenStateTest {
         aspect: List<Float> = listOf(1.5f, 2f, 2.5f),
     ): ScreenState {
         val video = VideoInfo(
-            width = 1920, height = 1080, fps = 60.0, interlaced = false, pixel = "UYVY", bits = 8, alpha = alpha, matrix = "BT.709",
+            width = 1920, height = 1080, fps = 60.0, interlaced = false, pixel = "UYVY", sampling = "4:2:2", bits = 8, alpha = alpha, matrix = "BT.709",
             transfer = "BT.1886", primaries = "BT.709", hdr = false, declared = false, content = content, aspect = aspect,
         )
         return ScreenState(NdiSource("A (B)"), ViewerState(1, PlayerState.Live, video = video), settings, detect)
