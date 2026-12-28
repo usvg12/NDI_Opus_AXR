@@ -12,7 +12,9 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <mutex>
+#include <unordered_map>
 #include <utility>
 
 #include "core/base/clock.h"
@@ -58,13 +60,21 @@ private:
 class AAudioSink final : public AudioSink {
 public:
     AAudioSink(std::function<void(float*, int)> render, int sampleRate) : render_(std::move(render)), sampleRate_(sampleRate) {
+        {
+            std::lock_guard lock(registry().mutex);
+            registry().sinks.emplace(id_, this);
+        }
         worker_.start("lp-aaudio", ThreadRole::Normal, [this] { run(); });
     }
 
     ~AAudioSink() override {
+        {
+            std::lock_guard lock(registry().mutex);
+            registry().sinks.erase(id_);
+        }
         worker_.requestStop();
         {
-            std::lock_guard lock(mutex_);
+            std::lock_guard lock(lossMutex_);
         }
         wake_.notify_all();
         worker_.stop();
@@ -72,7 +82,7 @@ public:
 
     Stats stats() override {
         Stats s;
-        std::lock_guard lock(mutex_);
+        std::lock_guard lock(streamMutex_);
         if (!stream_) return s;
         s.running = true;
         s.underruns = AAudioStream_getXRunCount(stream_);
@@ -90,6 +100,22 @@ public:
     }
 
 private:
+    /// AAudio may report a lost stream from a thread of its own while that stream is being closed, and closing
+    /// does not wait for it. So it is not given an address but a number, which it can only look up here.
+    struct Registry {
+        std::mutex mutex;  // Held while a sink is told, so that it cannot be destroyed meanwhile.
+        std::unordered_map<std::uintptr_t, AAudioSink*> sinks;
+        std::uintptr_t last = 0;
+    };
+    static Registry& registry() {
+        static auto* instance = new Registry;  // Never destroyed, for the same reason.
+        return *instance;
+    }
+    static std::uintptr_t newId() {
+        std::lock_guard lock(registry().mutex);
+        return ++registry().last;
+    }
+
     static aaudio_data_callback_result_t onData(AAudioStream* stream, void* self, void* data, int32_t frames) {
         auto& sink = *static_cast<AAudioSink*>(self);
         sink.render_(static_cast<float*>(data), frames);
@@ -104,14 +130,20 @@ private:
 
     /// Headphones were unplugged, or the audio system restarted. The stream is finished, but must not be closed
     /// from here.
-    static void onError(AAudioStream*, void* self, aaudio_result_t error) {
-        auto& sink = *static_cast<AAudioSink*>(self);
+    static void onError(AAudioStream*, void* id, aaudio_result_t error) {
         LP_LOGW("AAudio", "Stream lost: %s", AAudio_convertResultToText(error));
-        {
-            std::lock_guard lock(sink.mutex_);
-            sink.lost_ = true;
-        }
+        std::lock_guard registryLock(registry().mutex);
+        const auto found = registry().sinks.find(reinterpret_cast<std::uintptr_t>(id));
+        if (found == registry().sinks.end()) return;
+        AAudioSink& sink = *found->second;
+        std::lock_guard lock(sink.lossMutex_);
+        sink.lost_ = true;  // Late news of a stream that has been replaced only makes us open another.
         sink.wake_.notify_all();
+    }
+
+    void setStream(AAudioStream* stream) {
+        std::lock_guard lock(streamMutex_);
+        stream_ = stream;
     }
 
     void run() {
@@ -121,20 +153,20 @@ private:
                 worker_.sleepFor(std::chrono::seconds(1));
                 continue;
             }
+            setStream(stream);
             {
-                std::unique_lock lock(mutex_);
-                stream_ = stream;
+                std::unique_lock lock(lossMutex_);
                 wake_.wait(lock, [&] { return lost_ || worker_.stopping(); });
-                stream_ = nullptr;
             }
+            setStream(nullptr);
             AAudioStream_requestStop(stream);
-            AAudioStream_close(stream);  // Returns when the last callback has.
+            AAudioStream_close(stream);  // Returns when the last data callback has.
         }
     }
 
     AAudioStream* open() {
         {
-            std::lock_guard lock(mutex_);
+            std::lock_guard lock(lossMutex_);
             lost_ = false;
         }
         knownUnderruns_ = 0;
@@ -151,7 +183,7 @@ private:
         // Spatial sound takes the other route; this one is for the least delay and an untouched mix.
         AAudioStreamBuilder_setSpatializationBehavior(builder, AAUDIO_SPATIALIZATION_BEHAVIOR_NEVER);
         AAudioStreamBuilder_setDataCallback(builder, onData, this);
-        AAudioStreamBuilder_setErrorCallback(builder, onError, this);
+        AAudioStreamBuilder_setErrorCallback(builder, onError, reinterpret_cast<void*>(id_));
         AAudioStream* stream = nullptr;
         aaudio_result_t result = AAudioStreamBuilder_openStream(builder, &stream);
         AAudioStreamBuilder_delete(builder);
@@ -171,13 +203,17 @@ private:
 
     static constexpr int32_t AudioChannels = 2;
 
+    const std::uintptr_t id_ = newId();
     const std::function<void(float*, int)> render_;
     const int sampleRate_;
     int32_t knownUnderruns_ = 0;  // Callback only, once the stream runs.
-    std::mutex mutex_;            // Never taken by the data callback.
+    // Neither is taken by the data callback, which must not wait. They are separate because AAudio may hold a lock
+    // of its own while it reports a loss, and calls such as those in stats() may need that same lock.
+    std::mutex streamMutex_;
+    AAudioStream* stream_ = nullptr;
+    std::mutex lossMutex_;
     std::condition_variable wake_;
     bool lost_ = false;
-    AAudioStream* stream_ = nullptr;
     Worker worker_;
 };
 
