@@ -30,10 +30,14 @@ class AppRule(private val headset: Boolean = true, private val withNdi: Boolean 
         if (withNdi) supplyNdi()
     }
 
+    private val library get() = File(app.filesDir, "ndi/libndi-000001.so")
+    /** The network that the app sees. */
+    val ndi by lazy { FakeNdi(library) }
+
     /** As if the user had chosen the file before. */
-    fun supplyNdi() {
-        val folder = File(app.filesDir, "ndi").apply { mkdirs() }
-        File(System.getProperty("lp.fakeNdi")!!).copyTo(File(folder, "libndi-000001.so"), overwrite = true)
+    private fun supplyNdi() {
+        library.parentFile!!.mkdirs()
+        fakeNdi.copyTo(library, overwrite = true)
     }
 
     fun allow(permission: String) = shadowOf(app as Application).grantPermissions(permission)
@@ -42,12 +46,19 @@ class AppRule(private val headset: Boolean = true, private val withNdi: Boolean 
     fun describe() = Report.of(receiver).toString()
 
     override fun after() {
+        if (withNdi) ndi.stopSending()
         screens.forEach { it.viewer.close() }
+        if (withNdi) check(ndi.misuse.isEmpty()) { ndi.misuse.joinToString() }
         receiver.engine.close()
     }
 
     /** Lets time pass for everything that waits on the main thread. */
     fun pass(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+
+    companion object {
+        /** A library that the app cannot tell from NDI. */
+        val fakeNdi = File(System.getProperty("lp.fakeNdi")!!)
+    }
 }
 
 /** The engine works in real time, unlike the test's clock. */

@@ -239,7 +239,7 @@ private class PanelLife {
     }
 }
 
-/** What is needed often is below the screen, and everything else opens to its right. */
+/** What is needed often is below the screen, and everything else opens beside it. */
 @Composable
 @SubspaceComposable
 private fun Controls(
@@ -254,8 +254,7 @@ private fun Controls(
 ) {
     val interrupted by receiver.sound.interrupted.collectAsStateWithLifecycle()
     if (ui.controls) {
-        val spot = belowScreen(height, BAR_HEIGHT)
-        Panel(BAR_WIDTH, BAR_HEIGHT, spot.copy(z = spot.z + closer), SubspaceModifier.testTag("controls"), corners = 28f) {
+        Panel(BAR_WIDTH, BAR_HEIGHT, belowScreen(height, BAR_HEIGHT, closer), SubspaceModifier.testTag("controls"), corners = 28f) {
             ControlBar(
                 state, ui.panel, ui::open, screen::change, onClose = { receiver.stage.close(screen) },
                 Modifier.fillMaxSize().then(with(ui) { Modifier.keepsControls() }),
@@ -264,8 +263,8 @@ private fun Controls(
         }
     }
     ui.panel?.let { panel ->
-        val spot = besideScreen(width, PANEL_WIDTH)
-        Panel(PANEL_WIDTH, PANEL_HEIGHT, spot.copy(z = spot.z + closer), SubspaceModifier.testTag("panel")) {
+        // A screen that is already far to the right has its panel on the side where the others are.
+        Panel(PANEL_WIDTH, PANEL_HEIGHT, besideScreen(width, PANEL_WIDTH, left = screen.slot == 1, closer), SubspaceModifier.testTag("panel")) {
             PanelContent(panel, receiver, ui, actions, spatial = true, canClose = true)
         }
     }

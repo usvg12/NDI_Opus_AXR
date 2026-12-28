@@ -1,10 +1,8 @@
 package io.github.usvg12.lumaport.spatial
 
 import kotlin.math.atan
-import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
-import kotlin.math.tan
 
 /**
  * How far in front of the user the layout stands, in its own units (dp).
@@ -20,7 +18,7 @@ private fun radians(degrees: Float) = Math.toRadians(degrees.toDouble()).toFloat
 private fun degrees(radians: Float) = Math.toDegrees(radians.toDouble()).toFloat()
 
 /** Half the angle under which something of this size is seen. */
-private fun halfAngle(size: Float) = degrees(atan(size / 2 / VIEWING_DISTANCE))
+private fun halfAngle(size: Float, distance: Float = VIEWING_DISTANCE) = degrees(atan(size / 2 / distance))
 
 /** So many degrees to the right of and above straight ahead, on a sphere around the user, and facing them. */
 fun aroundUser(right: Float, up: Float, closer: Float = 0f): Spot {
@@ -53,26 +51,23 @@ fun screenSpot(slot: Int, sizes: Map<Int, Pair<Float, Float>>): Spot {
     }
 }
 
-private const val PANEL_GAP = 24f
+/** Nearer to the user than any point of any screen, so that nothing can hide the controls. */
+private const val IN_FRONT = 120f
+private const val PANEL_GAP = 1.2f  // Degrees.
 private const val LOWEST = 25f  // Degrees below the middle: looking further down is tiring.
-private const val FURTHEST = 40f  // Degrees to the side.
+private const val FURTHEST = 46f  // Degrees to the side.
 
-/** For the controls: below a screen, tilted up to the user. In front of its lower edge if the screen is very large. */
-fun belowScreen(screenHeight: Float, height: Float): Spot {
-    val natural = screenHeight / 2 + PANEL_GAP + height / 2
-    val lowest = VIEWING_DISTANCE * tan(radians(LOWEST))
-    val y = minOf(natural, lowest)
-    val z = if (y < natural) 140f else 40f
-    return Spot(y = -y, z = z, pitch = -degrees(atan2(y, VIEWING_DISTANCE - z)))
+/** For the controls: below a screen. In front of its lower edge if the screen is very large. */
+fun belowScreen(screenHeight: Float, height: Float, closer: Float = 0f): Spot {
+    val nearer = IN_FRONT + closer
+    val natural = halfAngle(screenHeight) + PANEL_GAP + halfAngle(height, VIEWING_DISTANCE - nearer)
+    return aroundUser(right = 0f, up = -minOf(natural, LOWEST), nearer)
 }
 
-/** For a panel: to the right of a screen, turned to the user. In front of its right edge if the screen is very large. */
-fun besideScreen(screenWidth: Float, width: Float): Spot {
-    val natural = screenWidth / 2 + PANEL_GAP + width / 2
-    val furthest = VIEWING_DISTANCE * tan(radians(FURTHEST))
-    val x = minOf(natural, furthest)
-    // Turning brings the outer edge forward and moves the inner one back, which the picture must not hide.
-    // Neighbouring screens must not either.
-    val z = if (x < natural) 220f else 140f
-    return Spot(x = x, z = z, yaw = -degrees(atan2(x, VIEWING_DISTANCE - z)))
+/** For a panel: to the right or left of a screen. In front of its edge if the screen is very large. */
+fun besideScreen(screenWidth: Float, width: Float, left: Boolean = false, closer: Float = 0f): Spot {
+    val nearer = IN_FRONT + closer
+    val natural = halfAngle(screenWidth) + PANEL_GAP + halfAngle(width, VIEWING_DISTANCE - nearer)
+    val aside = minOf(natural, FURTHEST)
+    return aroundUser(right = if (left) -aside else aside, up = 0f, nearer)
 }

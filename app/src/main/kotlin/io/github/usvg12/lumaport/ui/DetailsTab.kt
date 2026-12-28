@@ -18,6 +18,9 @@ import io.github.usvg12.lumaport.engine.Percentiles
 import io.github.usvg12.lumaport.engine.ViewerStats
 import java.util.Locale
 
+/** Unlike a nominal rate, a measured one always has the same number of digits, so that it does not jump about. */
+private fun measured(fps: Double) = String.format(Locale.ROOT, "%.1f", fps)
+
 private fun ms(value: Double) = String.format(Locale.ROOT, if (value < 10) "%.1f ms" else "%.0f ms", value)
 
 @Composable
@@ -37,7 +40,7 @@ fun DetailsTab(state: ScreenState, stats: ViewerStats, outputLatencyMs: Double, 
         state.viewer.audio?.let { Line(R.string.tab_sound, it.summary()) }
     }
     Group(R.string.details_reception) {
-        Line(R.string.details_rate, stringResource(R.string.details_rate_value, formatRate(stats.receivedFps), formatRate(stats.shownFps)))
+        Line(R.string.details_rate, stringResource(R.string.details_rate_value, measured(stats.receivedFps), measured(stats.shownFps)))
         Line(R.string.details_lost, String.format(Locale.ROOT, "%d (%.2f %%)", stats.dropped, stats.loss * 100))
         Line(R.string.details_jitter, spread(stats.jitterMs))
         Line(R.string.details_reconnects, "${state.viewer.reconnects}")

@@ -14,10 +14,16 @@ lp_add_test(test_base test_base.cpp)
 lp_add_test(test_video test_video.cpp)
 lp_add_test(test_audio test_audio.cpp)
 
+find_package(JNI QUIET COMPONENTS)
+
 # Loaded with dlopen, exactly like the real runtime.
 add_library(fake_ndi MODULE fake_ndi/fake_ndi.cpp)
 target_include_directories(fake_ndi PRIVATE ${CMAKE_SOURCE_DIR})
-target_link_libraries(fake_ndi PRIVATE lp_ndi_headers Threads::Threads lp_options)
+target_link_libraries(fake_ndi PRIVATE lp_ndi_headers Threads::Threads ${CMAKE_DL_LIBS} lp_options)
+if(JAVA_INCLUDE_PATH AND JAVA_INCLUDE_PATH2)
+  target_sources(fake_ndi PRIVATE jni_host/fake_ndi_jni.cpp)
+  target_include_directories(fake_ndi SYSTEM PRIVATE ${JAVA_INCLUDE_PATH} ${JAVA_INCLUDE_PATH2})
+endif()
 
 foreach(name test_ndi test_player)
   lp_add_test(${name} ${name}.cpp)
@@ -35,7 +41,6 @@ add_dependencies(test_engine fake_ndi)
 
 # The JNI library for this computer, so that the Kotlin side can be tested against the real engine
 # (see engine/build.gradle.kts).
-find_package(JNI QUIET COMPONENTS)
 if(JAVA_INCLUDE_PATH AND JAVA_INCLUDE_PATH2)
   add_library(lumaport_engine SHARED ${CMAKE_SOURCE_DIR}/jni/jni_bridge.cpp jni_host/platform_host.cpp)
   target_include_directories(lumaport_engine SYSTEM PRIVATE ${JAVA_INCLUDE_PATH} ${JAVA_INCLUDE_PATH2})

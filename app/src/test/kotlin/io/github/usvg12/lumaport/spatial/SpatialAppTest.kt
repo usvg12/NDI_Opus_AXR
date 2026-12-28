@@ -1,8 +1,10 @@
 package io.github.usvg12.lumaport.spatial
 
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
@@ -15,6 +17,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.xr.arcore.testing.ArCoreTestRule
@@ -25,7 +28,9 @@ import androidx.xr.runtime.Session
 import androidx.xr.runtime.math.FloatSize3d
 import androidx.xr.runtime.math.IntSize2d
 import androidx.xr.runtime.math.Matrix4
+import androidx.xr.runtime.math.Pose
 import androidx.xr.runtime.math.Quaternion
+import androidx.xr.runtime.math.Ray
 import androidx.xr.runtime.math.Vector3
 import androidx.xr.scenecore.Entity
 import androidx.xr.scenecore.InputEvent
@@ -39,6 +44,7 @@ import androidx.xr.scenecore.SpatialEnvironment
 import androidx.xr.scenecore.SurfaceEntity
 import androidx.xr.scenecore.scene
 import androidx.xr.scenecore.testing.InteractableComponentTester
+import androidx.xr.scenecore.testing.MovableComponentTester
 import androidx.xr.scenecore.testing.ResizableComponentTester
 import androidx.xr.scenecore.testing.SceneCoreTestRule
 import androidx.xr.scenecore.testing.SurfaceEntityTester
@@ -54,6 +60,7 @@ import io.github.usvg12.lumaport.until
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** The app in Full Space, on a simulated headset with the real engine. */
@@ -92,11 +99,16 @@ class SpatialAppTest {
         compose.waitForIdle()
     }
 
-    private fun choose(source: String) {
+    private fun open(source: String) {
         // The list must have settled, because a tap on something that moves away under the finger does not count.
         compose.until("the sources") { device.receiver.engine.state.value.sources.size == 3 && isThere(hasText(source)) }
         press(source)
-        compose.until("a picture of $source", { device.describe() }) { device.selected?.state?.value?.source?.name == source && device.hasPicture }
+        compose.until("$source on a screen", { device.describe() }) { device.selected?.state?.value?.source?.channel == source }
+    }
+
+    private fun choose(source: String) {
+        open(source)
+        compose.until("a picture of $source", { device.describe() }) { device.hasPicture }
     }
 
     /** Points at [hit], holds for a while, and lets go in a direction that differs by [turned]. */
@@ -330,9 +342,7 @@ class SpatialAppTest {
             device.selected!!.viewer.stats().surface.width < before
         }
         assertThat(device.selected!!.viewer.stats().surface.width).isIn(700..1200)
-        // The simulated tracking only survives the end of the test if it has been paused before.
-        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        compose.waitForIdle()
+        pauseTracking()
     }
 
     @Test fun `adds the address of a computer to look at`() {
@@ -343,5 +353,112 @@ class SpatialAppTest {
         compose.until("the address") { device.receiver.store.settings.value.network.extraIps == "10.1.2.3" }
         press("Remove 10.1.2.3")
         compose.until("no address") { device.receiver.store.settings.value.network.extraIps.isEmpty() }
+    }
+
+    @Test fun `says what it is waiting for`() {
+        open("Camera 1")
+        assertThat(isThere("message")).isTrue()
+        assertThat(isThere(hasText("Connecting to Camera 1"))).isTrue()
+        assertThat(isThere("controls")).isTrue()
+
+        device.ndi.startSending()
+        compose.until("the picture") { device.hasPicture }
+        assertThat(isThere("message")).isFalse()
+
+        // The last picture stays, with a note that it is an old one.
+        device.ndi.stopSending()
+        compose.until("the note") { isThere("notice") }
+        assertThat(isThere(hasText("Reconnecting to Camera 1"))).isTrue()
+        assertThat(device.hasPicture).isTrue()
+        assertThat(isThere("message")).isFalse()
+
+        device.ndi.startSending()
+        compose.until("the picture to move again") { !isThere("notice") }
+        assertThat(device.selected!!.state.value.viewer.state).isEqualTo(PlayerState.Live)
+    }
+
+    @Test fun `frames a camera that is on air`() {
+        open("Camera 1")
+        device.ndi.startSending()
+        compose.until("the picture") { device.hasPicture }
+        assertThat(isThere("tally")).isFalse()
+        device.ndi.sendMetadata("""<ndi_tally_echo on_program="true" on_preview="false"/>""")
+        compose.until("the frame") { isThere("tally") }
+        // Around the picture, not on it.
+        assertThat(node("tally").size.width).isGreaterThan(node("screen 0").size.width)
+        device.ndi.sendMetadata("""<ndi_tally_echo on_program="false" on_preview="false"/>""")
+        compose.until("no frame") { !isThere("tally") }
+    }
+
+    @Test fun `steers a camera, and stops it whatever happens`() {
+        open("Camera 1")
+        device.ndi.startSending(camera = true)
+        compose.until("the camera") { device.hasPicture && device.selected!!.state.value.viewer.ptz }
+        press("Adjust")
+        press("Camera")
+        val joystick = compose.onNode(hasContentDescription("Pan and tilt. Drag to move the camera"))
+        joystick.performScrollTo().performTouchInput {
+            down(center)
+            moveTo(centerRight - Offset(4f, 0f))
+        }
+        // Pushing right turns the camera to the right, which NDI counts as negative.
+        compose.until("the camera to turn", { device.ndi.cameraCommands.toString() }) { device.ndi.cameraCommands.any { it.startsWith("panTilt -0.9") } }
+
+        // The panel goes away while the joystick is held.
+        tap()
+        assertThat(isThere("panel")).isFalse()
+        compose.until("the camera to stop", { device.ndi.cameraCommands.toString() }) { device.ndi.cameraCommands.last().matches(Regex("panTilt -?0.000000 -?0.000000")) }
+
+        press("Adjust")
+        press("4")
+        compose.until("the preset", { device.ndi.cameraCommands.toString() }) { device.ndi.cameraCommands.last().startsWith("recall 3 ") }
+    }
+
+    @Test fun `brings the screens back to where they were`() {
+        choose("Moving test picture")
+        val start = node("screen 0").poseInRoot
+        val tester = scene.createTester<MovableComponentTester>(component<MovableComponent>("screen 0"))
+        val ray = Ray(Vector3.Zero, Vector3.Forward)
+        tester.triggerOnMoveStart(ray, Pose.Identity, Vector3.One, picture().parent!!)
+        tester.triggerOnMoveUpdate(ray, Pose(Vector3(0.5f, 0.2f, 0f)), Vector3.One)
+        tester.triggerOnMoveEnd(ray, Pose(Vector3(0.5f, 0.2f, 0f)), Vector3.One)
+        compose.waitForIdle()
+        assertThat((node("screen 0").poseInRoot.translation - start.translation).length).isGreaterThan(10f)
+        press("Place")
+        press("Back to the start")
+        compose.until("the screen to be back") { (node("screen 0").poseInRoot.translation - start.translation).length < 1f }
+        // And it can be moved again.
+        assertThat(node("screen 0").components!!.filterIsInstance<MovableComponent>()).hasSize(1)
+    }
+
+    @Test fun `comes along with the user, if it may know where they are`() {
+        choose("Moving test picture")
+        val screen = device.selected!!
+        press("Place")
+        press("Come along with me")
+        val asked = shadowOf(compose.activity).lastRequestedPermission
+        assertThat(asked.requestedPermissions.toList()).containsExactly(HEAD_TRACKING)
+        @Suppress("DEPRECATION")  // The way in which the answer arrives, whoever has asked.
+        compose.activity.onRequestPermissionsResult(asked.requestCode, asked.requestedPermissions, intArrayOf(PackageManager.PERMISSION_DENIED))
+        compose.waitForIdle()
+        assertThat(isThere(hasText("For this the app must be allowed", substring = true))).isTrue()
+
+        device.allow(HEAD_TRACKING)
+        press("Come along with me")
+        compose.until("tracking") { session.config.deviceTracking == DeviceTrackingMode.SPATIAL }
+        compose.until("the picture to come along") { isThere("screen 0") && device.hasPicture }
+        // It is the same screen in the same place, and it has not lost its source.
+        assertThat(device.selected).isSameInstanceAs(screen)
+        assertThat(screen.state.value.viewer.reconnects).isEqualTo(0)
+        assertThat(isThere("panel")).isTrue()
+        press("Come along with me")
+        compose.until("the picture to stay where it is") { isThere("screen 0") && device.hasPicture }
+        pauseTracking()
+    }
+
+    /** The simulated tracking only survives the end of a test if it has been paused before. */
+    private fun pauseTracking() {
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        compose.waitForIdle()
     }
 }

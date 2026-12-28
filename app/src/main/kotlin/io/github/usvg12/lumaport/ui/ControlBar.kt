@@ -59,7 +59,7 @@ fun ControlBar(
     onSuggestion: () -> Unit = {},
 ) = Surface(modifier, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)) {
     fun toggle(panel: Panel) = onPanel(if (open == panel) null else panel)
-    BoxWithConstraints {
+    BoxWithConstraints(contentAlignment = Alignment.Center) {
         // Where the slider does not fit, the one among the sound settings has to do.
         val roomy = maxWidth >= 520.dp
         FlowRow(
@@ -140,7 +140,7 @@ private fun Volume(
     if (slider) ValueSlider(
         if (silent) 0f else sound.volume.coerceIn(0f, 1f),
         { volume -> onChange { it.copy(sound = it.sound.copy(volume = volume, muted = false)) } },
-        Modifier.width(112.dp).semantics { contentDescription = description },
+        Modifier.padding(end = 12.dp).width(112.dp).semantics { contentDescription = description },
     )
 }
 

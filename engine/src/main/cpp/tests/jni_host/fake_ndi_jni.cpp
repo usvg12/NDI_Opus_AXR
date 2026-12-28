@@ -1,0 +1,64 @@
+#include <dlfcn.h>
+#include <jni.h>
+
+#include <sstream>
+#include <string>
+
+#include "tests/fake_ndi/fake_ndi.h"
+
+// Lets tests in Kotlin say what the fake NDI runtime does. See FakeNdi.kt.
+
+namespace {
+
+std::string toString(JNIEnv* env, jstring text) {
+    const char* chars = env->GetStringUTFChars(text, nullptr);
+    std::string result(chars ? chars : "");
+    if (chars) env->ReleaseStringUTFChars(text, chars);
+    return result;
+}
+
+std::string obey(FakeNdi& ndi, const std::string& command) {
+    std::istringstream words(command);
+    std::string verb;
+    words >> verb >> std::ws;
+    if (verb == "connected" || verb == "ptz") {
+        bool yes = false;
+        words >> yes;
+        verb == "ptz" ? ndi.setPtzSupported(yes) : ndi.setConnected(yes);
+    } else if (verb == "video") {
+        FakeVideoFrame frame;
+        words >> frame.width >> frame.height;
+        ndi.pushVideo(frame);
+    } else if (verb == "audio") {
+        int rate = 0, channels = 0, samples = 0;
+        words >> rate >> channels >> samples;
+        ndi.pushAudio(rate, channels, samples, 0.1f);
+    } else if (verb == "metadata") {
+        std::string xml;
+        std::getline(words, xml);
+        ndi.pushMetadata(xml);
+    } else if (verb == "ptzLog") {
+        std::string log;
+        for (const std::string& entry : ndi.ptzLog()) log += entry + "\n";
+        return log;
+    } else if (verb == "misuse") {
+        std::string log;
+        for (const std::string& entry : ndi.misuse()) log += entry + "\n";
+        return log;
+    } else {
+        return "unknown command";
+    }
+    return {};
+}
+
+}  // namespace
+
+/// Every test has its own copy of the runtime, but Java binds this function only once. So it has to be told which one.
+extern "C" JNIEXPORT jstring JNICALL Java_io_github_usvg12_lumaport_FakeNdiBridge_tell(JNIEnv* env, jobject, jstring library, jstring command) {
+    void* handle = dlopen(toString(env, library).c_str(), RTLD_NOW | RTLD_NOLOAD);
+    if (!handle) return env->NewStringUTF("not loaded");
+    const auto control = reinterpret_cast<FakeNdiControl>(dlsym(handle, "fake_ndi_control"));
+    const std::string answer = obey(*control(), toString(env, command));
+    dlclose(handle);
+    return env->NewStringUTF(answer.c_str());
+}
