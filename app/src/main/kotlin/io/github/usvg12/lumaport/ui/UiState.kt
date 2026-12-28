@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -81,6 +82,7 @@ class UiState {
             // Some people need longer, and with a screen reader nothing should vanish at all.
             val timeout = accessibility?.calculateRecommendedTimeoutMillis(HIDE_AFTER_MS, containsControls = true) ?: HIDE_AFTER_MS
             if (timeout == Long.MAX_VALUE) return@LaunchedEffect
+            withFrameNanos {}  // Counts from when they can be seen. On a busy device, the first time takes a while.
             delay(timeout)
             controls = false
         }
