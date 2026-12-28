@@ -16,13 +16,25 @@ data class EngineState(
 /** A source as discovery reports it. [url] may be blank: the name is enough once the source is on the network. */
 @Serializable
 data class NdiSource(val name: String, val url: String = "") {
-    /** "Camera 1" of "STUDIO (Camera 1)". */
-    val channel: String get() = if (hasHost) name.substring(name.indexOf(" (") + 2, name.length - 1) else name
-
     /** "STUDIO" of "STUDIO (Camera 1)", or blank. */
-    val host: String get() = if (hasHost) name.substringBefore(" (") else ""
+    val host: String get() = name.take(split())
 
-    private val hasHost get() = name.endsWith(")") && name.indexOf(" (") > 0
+    /** "Camera 1" of "STUDIO (Camera 1)", or all of the name if that leaves nothing. */
+    val channel: String get() = split().let { if (it > 0) name.substring(it + 2, name.length - 1).trim() else "" }.ifEmpty { name }
+
+    /**
+     * Where " (" separates the computer from the source, or 0. It is the one that belongs to the last parenthesis, since
+     * both may have others in their names: "iPhone (2) (Camera)" as well as "STUDIO (Camera 1 (left))".
+     */
+    private fun split(): Int {
+        if (!name.endsWith(")")) return 0
+        var open = 0
+        for (i in name.indices.reversed()) when (name[i]) {
+            ')' -> open++
+            '(' -> if (--open == 0) return if (name.getOrNull(i - 1) == ' ') i - 1 else 0
+        }
+        return name.indexOf(" (").coerceAtLeast(0)
+    }
 }
 
 @Serializable

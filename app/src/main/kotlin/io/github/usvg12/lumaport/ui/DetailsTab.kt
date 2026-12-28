@@ -32,7 +32,7 @@ private fun spread(p: Percentiles) = stringResource(R.string.spread, ms(p.p50), 
 fun DetailsTab(state: ScreenState, stats: ViewerStats, outputLatencyMs: Double, outputUnderruns: Int, onCopyReport: () -> Unit) {
     val video = state.viewer.video
     Group(R.string.details_source) {
-        Line(R.string.details_name, state.source.name)
+        Line(R.string.details_name, state.source.name.asName())
         if (video != null) {
             Line(R.string.details_format, video.summary())
             Line(R.string.details_samples, "${video.sampling}, ${video.bits}-bit (${video.pixel})")

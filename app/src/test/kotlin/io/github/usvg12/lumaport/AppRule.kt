@@ -3,10 +3,9 @@ package io.github.usvg12.lumaport
 import android.app.Application
 import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.ComposeTestRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
@@ -67,20 +66,31 @@ class AppRule(private val headset: Boolean = true, private val withNdi: Boolean 
     }
 }
 
+/** All texts there are, and how they are laid out. */
+private fun ComposeTestRule.texts(): List<Pair<SemanticsNode, TextLayoutResult>> =
+    onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes().map { node ->
+        val layouts = mutableListOf<TextLayoutResult>()
+        check(node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts))
+        node to layouts.single()
+    }
+
+private val TextLayoutResult.text get() = layoutInput.text.text
+
 /** Which way a text is written. From right to left, "1920 × 1080p60" reads "1080p60 × 1920". */
-fun ComposeTestRule.directionOf(text: String): LayoutDirection {
-    val layouts = mutableListOf<TextLayoutResult>()
-    onNodeWithText(text).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
-    return layouts.single().layoutInput.layoutDirection
+fun ComposeTestRule.directionOf(text: String): LayoutDirection =
+    texts().map { it.second }.single { it.text == text }.layoutInput.layoutDirection
+
+/** Whether all of [part] is there somewhere, on its own or in a longer text, and in the right order from left to right. */
+fun ComposeTestRule.canRead(part: String): Boolean = texts().map { it.second }.any { layout ->
+    val start = layout.text.indexOf(part)
+    start >= 0 && !layout.isLineEllipsized(layout.getLineForOffset(start)) &&
+        part.indices.map { layout.getBoundingBox(start + it).left }.zipWithNext().all { (one, next) -> one <= next }
 }
 
 /** Every text of which something is cut off, or a word broken in two. What is further down in a list is only out of sight. */
 fun ComposeTestRule.cutOffTexts(): List<String> =
-    onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes().mapNotNull { node ->
-        val layouts = mutableListOf<TextLayoutResult>()
-        check(node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts))
-        val layout = layouts.single()
-        val text = layout.layoutInput.text.text
+    texts().mapNotNull { (node, layout) ->
+        val text = layout.text
         val visible = node.boundsInRoot
         val lines = 0 until layout.lineCount
         text.takeIf {

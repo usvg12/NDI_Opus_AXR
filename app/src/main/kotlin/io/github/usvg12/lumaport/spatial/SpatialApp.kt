@@ -69,6 +69,7 @@ import io.github.usvg12.lumaport.ui.MessageCard
 import io.github.usvg12.lumaport.ui.Panel
 import io.github.usvg12.lumaport.ui.PanelContent
 import io.github.usvg12.lumaport.ui.UiState
+import io.github.usvg12.lumaport.ui.asName
 import io.github.usvg12.lumaport.ui.messageFor
 import io.github.usvg12.lumaport.ui.tallyColor
 
@@ -304,7 +305,7 @@ private fun Message(state: ScreenState, width: Float, height: Float) {
 @Composable
 @SubspaceComposable
 private fun NameTag(state: ScreenState, height: Float) =
-    Panel(320f, 48f, Spot(y = -height / 2 - 40, z = 10f), SubspaceModifier.testTag("name"), corners = 24f) { Label(state.source.channel) }
+    Panel(320f, 48f, Spot(y = -height / 2 - 40, z = 10f), SubspaceModifier.testTag("name"), corners = 24f) { Label(state.source.channel.asName()) }
 
 @Composable
 private fun Label(text: String) = Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {

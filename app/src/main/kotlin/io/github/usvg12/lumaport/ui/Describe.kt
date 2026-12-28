@@ -1,5 +1,6 @@
 package io.github.usvg12.lumaport.ui
 
+import android.text.BidiFormatter
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -23,12 +24,15 @@ fun VideoInfo.summary(): String = "$width × $height${if (interlaced) "i" else "
 @Composable
 fun AudioInfo.summary(): String = pluralStringResource(R.plurals.audio_format, channels, channels, formatRate(rate / 1000.0))
 
+/** For names from elsewhere. In Arabic or Hebrew they would otherwise change the order of what is next to them. */
+fun String.asName(): String = BidiFormatter.getInstance(false).unicodeWrap(this)
+
 /** What to say in place of a picture, or null while there is one. */
 data class Message(val title: String, val detail: String = "", val busy: Boolean = false)
 
 @Composable
 fun messageFor(state: ScreenState): Message? {
-    val name = state.source.channel
+    val name = state.source.channel.asName()
     return when (state.viewer.state) {
         PlayerState.Idle, PlayerState.Paused -> null
         PlayerState.Connecting -> Message(stringResource(R.string.connecting, name), stringResource(R.string.connecting_detail), busy = true)

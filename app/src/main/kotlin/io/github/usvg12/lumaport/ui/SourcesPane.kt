@@ -90,9 +90,9 @@ fun SourcesPane(
 
     for ((host, sources) in state.sources.byHost()) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (host.isNotEmpty()) GroupTitle(R.drawable.ic_computer, host)
+            if (host.isNotEmpty()) GroupTitle(R.drawable.ic_computer, host.asName())
             for (source in sources) {
-                SourceRow(R.drawable.ic_sources, source.channel, null, source.name in open, canAdd, { onOpen(source, false) }, { onOpen(source, true) })
+                SourceRow(R.drawable.ic_sources, source.channel.asName(), null, source.name in open, canAdd, { onOpen(source, false) }, { onOpen(source, true) })
             }
         }
     }

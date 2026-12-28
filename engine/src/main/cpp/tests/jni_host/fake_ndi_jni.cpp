@@ -3,6 +3,8 @@
 
 #include <sstream>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "tests/fake_ndi/fake_ndi.h"
 
@@ -10,11 +12,10 @@
 
 namespace {
 
-std::string toString(JNIEnv* env, jstring text) {
-    const char* chars = env->GetStringUTFChars(text, nullptr);
-    std::string result(chars ? chars : "");
-    if (chars) env->ReleaseStringUTFChars(text, chars);
-    return result;
+std::string toString(JNIEnv* env, jbyteArray utf8) {
+    std::string text(static_cast<std::size_t>(env->GetArrayLength(utf8)), '\0');
+    env->GetByteArrayRegion(utf8, 0, static_cast<jsize>(text.size()), reinterpret_cast<jbyte*>(text.data()));
+    return text;
 }
 
 std::string obey(FakeNdi& ndi, const std::string& command) {
@@ -25,6 +26,10 @@ std::string obey(FakeNdi& ndi, const std::string& command) {
         bool yes = false;
         words >> yes;
         verb == "ptz" ? ndi.setPtzSupported(yes) : ndi.setConnected(yes);
+    } else if (verb == "sources") {
+        std::vector<std::pair<std::string, std::string>> sources;
+        for (std::string name; std::getline(words, name, '|');) sources.emplace_back(name, "127.0.0.1:" + std::to_string(5961 + sources.size()));
+        ndi.setSources(sources);
     } else if (verb == "video") {
         FakeVideoFrame frame;
         words >> frame.width >> frame.height;
@@ -54,7 +59,7 @@ std::string obey(FakeNdi& ndi, const std::string& command) {
 }  // namespace
 
 /// Every test has its own copy of the runtime, but Java binds this function only once. So it has to be told which one.
-extern "C" JNIEXPORT jstring JNICALL Java_io_github_usvg12_lumaport_FakeNdiBridge_tell(JNIEnv* env, jobject, jstring library, jstring command) {
+extern "C" JNIEXPORT jstring JNICALL Java_io_github_usvg12_lumaport_FakeNdiBridge_tell(JNIEnv* env, jobject, jbyteArray library, jbyteArray command) {
     void* handle = dlopen(toString(env, library).c_str(), RTLD_NOW | RTLD_NOLOAD);
     if (!handle) return env->NewStringUTF("not loaded");
     const auto control = reinterpret_cast<FakeNdiControl>(dlsym(handle, "fake_ndi_control"));

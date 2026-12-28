@@ -108,20 +108,27 @@ private fun NowShowing(state: ScreenState, modifier: Modifier = Modifier) = Colu
             else -> MaterialTheme.colorScheme.outline
         }
         Box(Modifier.size(10.dp).background(light, CircleShape))
-        Text(state.source.channel, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(state.source.channel.asName(), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (viewer.onProgram) Tag(stringResource(R.string.on_program), Signal.Program)
         else if (viewer.onPreview) Tag(stringResource(R.string.on_preview), Signal.Preview)
         if (viewer.video?.hdr == true) Tag("HDR", MaterialTheme.colorScheme.surfaceContainerHighest)
     }
-    val video = viewer.video?.takeIf { viewer.shown }
-    Text(
-        caution ?: messageFor(state)?.title ?: listOfNotNull(state.source.host.ifBlank { null }, video?.summary()).joinToString("  ·  "),
-        style = MaterialTheme.typography.bodyMedium,
-        color = if (caution != null) Signal.Caution else MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
+    val news = caution ?: messageFor(state)?.title
+    if (news != null) {
+        Detail(news, color = if (caution != null) Signal.Caution else MaterialTheme.colorScheme.onSurfaceVariant)
+    } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val host = state.source.host
+        val video = viewer.video?.takeIf { viewer.shown }
+        // A long name gives way to the format.
+        if (host.isNotBlank()) Detail(host.asName(), Modifier.weight(1f, fill = false))
+        if (host.isNotBlank() && video != null) Detail("·")
+        if (video != null) Detail(video.summary())
+    }
 }
+
+@Composable
+private fun Detail(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) =
+    Text(text, modifier, color, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
 
 @Composable
 private fun Volume(

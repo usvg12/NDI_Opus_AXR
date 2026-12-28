@@ -56,11 +56,13 @@ import com.google.common.truth.Truth.assertWithMessage
 import io.github.usvg12.lumaport.AppRule
 import io.github.usvg12.lumaport.MainActivity
 import io.github.usvg12.lumaport.core.Surroundings
+import io.github.usvg12.lumaport.canRead
 import io.github.usvg12.lumaport.cutOffTexts
 import io.github.usvg12.lumaport.directionOf
 import io.github.usvg12.lumaport.engine.PlayerState
 import io.github.usvg12.lumaport.engine.Projection
 import io.github.usvg12.lumaport.engine.StereoLayout
+import io.github.usvg12.lumaport.ui.asName
 import io.github.usvg12.lumaport.ui.fieldOfView
 import io.github.usvg12.lumaport.until
 import org.junit.Rule
@@ -384,6 +386,24 @@ class SpatialAppTest {
         device.ndi.startSending()
         compose.until("the picture to move again") { !isThere("notice") }
         assertThat(device.selected!!.state.value.viewer.state).isEqualTo(PlayerState.Live)
+    }
+
+    @Test fun `shows names of every kind, and the format beside them`() {
+        val names = arrayOf(
+            "OB VAN 12 - NORTH STAND GATE 4 (Camera 17 - Super Slow Motion behind the goal, left side)",
+            "استوديو (كاميرا ١)", "📷 ÉMETTEUR (🎥 Caméra №1)", "スタジオ (カメラ1)", "STUDIO ()",
+        )
+        compose.until("the library") { device.receiver.engine.state.value.sources.size == 3 }
+        device.ndi.offer(*names)
+        compose.until("the names", { device.describe() }) { device.receiver.engine.state.value.sources.map { it.name }.toSet() == names.toSet() }
+        device.ndi.startSending()
+        for (source in device.receiver.engine.state.value.sources) {
+            if (device.screens.isNotEmpty()) press("Sources")
+            press(source.channel.asName())
+            compose.until("a picture of ${source.name}", { device.describe() }) { device.hasPicture && device.selected!!.state.value.source.name == source.name }
+            // A long name must not push it out, nor an Arabic one turn it around.
+            compose.until("the format beside ${source.name}", seconds = 5) { compose.canRead("1920 × 1080p60") }
+        }
     }
 
     @Test fun `frames a camera that is on air`() {

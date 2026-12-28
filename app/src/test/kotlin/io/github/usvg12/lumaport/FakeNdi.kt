@@ -8,7 +8,7 @@ private object FakeNdiBridge {
         System.load(System.getProperty("lp.fakeNdi")!!)
     }
 
-    external fun tell(library: String, command: String): String
+    external fun tell(library: ByteArray, command: ByteArray): String
 }
 
 /** What happens on the network, as far as the app can tell. [library] is the one that the app has loaded. */
@@ -16,8 +16,11 @@ class FakeNdi(private val library: File) {
     @Volatile private var sending = false
     private var sender: Thread? = null
 
-    private fun tell(command: String): String = FakeNdiBridge.tell(library.path, command)
+    private fun tell(command: String): String = FakeNdiBridge.tell(library.path.encodeToByteArray(), command.encodeToByteArray())
     private fun order(command: String) = tell(command).let { check(it.isEmpty()) { "$command: $it" } }
+
+    /** These are the sources on the network now. */
+    fun offer(vararg names: String) = order("sources ${names.joinToString("|")}")
 
     /** Whichever source the app looks at, it answers and sends a grey picture and sound from now on. */
     fun startSending(width: Int = 1920, height: Int = 1080, camera: Boolean = false) {
