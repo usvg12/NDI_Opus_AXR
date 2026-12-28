@@ -156,7 +156,7 @@ void RenderLoop::run() {
             recover("out of memory", false);
         }
     }
-    destroyGpu();
+    releaseGpu(true);
     std::lock_guard lock(mutex_);
     window_.reset();
     nextWindow_.reset();
@@ -247,7 +247,7 @@ void RenderLoop::step() {
     }
 
     const int64_t workStart = nowNs();
-    if (!gpu_) createGpu();
+    if (!gpu_) acquireGpu();
     if (clearNow) {
         renderer_->clear();
         hasNewFrame_ = false;
@@ -419,12 +419,9 @@ bool RenderLoop::draw(const RenderOptions& options, EyeSize size, bool blank, in
 // ---------------------------------------------------------------------------------------------------------
 // Setting up, and starting over
 
-void RenderLoop::createGpu() {
-    Gpu::Options options;
-    options.pipelineCachePath = config_.pipelineCachePath;
-    options.validation = config_.validation;
-    gpu_ = std::make_unique<Gpu>(options);
-    if (config_.onGpuCreated) config_.onGpuCreated(*gpu_);
+void RenderLoop::acquireGpu() {
+    gpu_ = config_.gpus->take();
+    if (config_.onGpu) config_.onGpu(*gpu_);
     const VkApi& vk = gpu_->vk;
     OutputSizer::Limits limits;
     limits.maxWidth = limits.maxHeight = static_cast<int>(gpu_->properties.limits.maxImageDimension2D);
@@ -454,10 +451,10 @@ void RenderLoop::createGpu() {
     stats_.device = gpu_->properties.deviceName;
 }
 
-void RenderLoop::destroyGpu() {
+void RenderLoop::releaseGpu(bool usable) {
     if (!gpu_) return;
     const VkApi& vk = gpu_->vk;
-    vk.DeviceWaitIdle(gpu_->device);
+    if (vk.DeviceWaitIdle(gpu_->device) != VK_SUCCESS) usable = false;
     target_.reset();
     renderer_.reset();
     vk.DestroyQueryPool(gpu_->device, queries_, nullptr);
@@ -467,13 +464,13 @@ void RenderLoop::destroyGpu() {
     finished_ = VK_NULL_HANDLE;
     commandPool_ = VK_NULL_HANDLE;
     commands_ = VK_NULL_HANDLE;
-    gpu_.reset();
+    config_.gpus->giveBack(std::move(gpu_), usable);
 }
 
 void RenderLoop::recover(const std::string& message, bool surfaceOnly) {
     LP_LOGE(kTag, "%s; rebuilding %s", message.c_str(), surfaceOnly ? "the surface" : "everything");
     if (surfaceOnly) target_.reset();
-    else destroyGpu();
+    else releaseGpu(false);
 
     const int64_t now = nowNs();
     if (now - firstFailureNs_ > kFailureWindowNs) failures_ = 0;

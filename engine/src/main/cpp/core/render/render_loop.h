@@ -56,14 +56,13 @@ public:
     };
 
     struct Config {
-        std::string pipelineCachePath;
-        bool validation = false;
+        std::shared_ptr<GpuPool> gpus;  ///< Must not be null.
         /// After each new frame has been handed to the compositor. Runs on the render thread.
         std::function<void(const ShownFrame&)> onShown;
         /// How long the last frame took and how long it could have taken, for performance hints.
         std::function<void(int64_t workNs, int64_t budgetNs)> onWork;
-        /// For tests: runs on the render thread whenever a device has been created.
-        std::function<void(Gpu&)> onGpuCreated;
+        /// For tests: runs on the render thread whenever it has got a device.
+        std::function<void(Gpu&)> onGpu;
     };
 
     explicit RenderLoop(Config config);
@@ -105,8 +104,8 @@ private:
     void adoptWindow(std::unique_lock<std::mutex>& lock);
     bool draw(const RenderOptions& options, EyeSize size, bool blank, int64_t workStartNs);
     SurfaceTarget::Wish wishFor(const RenderOptions& options, EyeSize size) const;
-    void createGpu();
-    void destroyGpu();
+    void acquireGpu();
+    void releaseGpu(bool usable);
     void recover(const std::string& message, bool surfaceOnly);
     std::size_t trimInbox(std::vector<Queued>& discarded);
 

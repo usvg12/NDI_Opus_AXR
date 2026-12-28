@@ -15,6 +15,10 @@ constexpr const char* kTag = "Engine";
 
 std::shared_ptr<Engine> Engine::create(Config config) { return std::shared_ptr<Engine>(new Engine(std::move(config))); }
 
+Engine::Engine(Config config)
+    : config_(std::move(config)),
+      gpus_(std::make_shared<GpuPool>(Gpu::Options{config_.cacheDir.empty() ? "" : config_.cacheDir + "/pipelines.bin", config_.validation})) {}
+
 Engine::~Engine() {
     shutDown();
     finder_.reset();
@@ -154,8 +158,7 @@ std::shared_ptr<Viewer> Engine::createViewer() {
         if (const auto engine = weak.lock()) engine->announce();
     };
     RenderLoop::Config render;
-    if (!config_.cacheDir.empty()) render.pipelineCachePath = config_.cacheDir + "/pipelines.bin";
-    render.validation = config_.validation;
+    render.gpus = gpus_;
     render.onWork = config_.onRenderWork;
 
     int id;

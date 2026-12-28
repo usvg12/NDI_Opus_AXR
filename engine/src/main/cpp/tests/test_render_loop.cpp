@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -5,11 +6,13 @@
 #include <cstring>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <random>
 #include <string>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "core/base/checked_file.h"
 #include "core/base/clock.h"
@@ -32,30 +35,33 @@ struct CountedStorage final : FrameStorage {
     std::atomic<int>& count;
 };
 
+std::shared_ptr<GpuPool> devices(const std::string& pipelineCachePath = {}) {
+    return std::make_shared<GpuPool>(Gpu::Options{pipelineCachePath, /*validation=*/true});
+}
+
 struct Fixture {
     std::mutex mutex;
     std::condition_variable changed;
     std::vector<RenderLoop::ShownFrame> shown;
     std::atomic<int> framesHeld{0};
-    std::atomic<int> gpusCreated{0};
+    std::atomic<int> gpusUsed{0};
     std::function<void(Gpu&)> tamper;
     std::vector<uint8_t> pixels;
     std::unique_ptr<RenderLoop> loop;
     uint64_t sequence = 0;
 
-    explicit Fixture(std::function<void(Gpu&)> tamperWith = {}, bool validation = true, const std::string& pipelineCachePath = {})
+    explicit Fixture(std::function<void(Gpu&)> tamperWith = {}, std::shared_ptr<GpuPool> gpus = devices())
         : tamper(std::move(tamperWith)) {
         lptest::GpuHarness::get();  // Skips the test if there is no Vulkan at all.
         RenderLoop::Config config;
-        config.validation = validation;
-        config.pipelineCachePath = pipelineCachePath;
+        config.gpus = std::move(gpus);
         config.onShown = [this](const RenderLoop::ShownFrame& f) {
             std::lock_guard lock(mutex);
             shown.push_back(f);
             changed.notify_all();
         };
-        config.onGpuCreated = [this](Gpu& gpu) {
-            ++gpusCreated;
+        config.onGpu = [this](Gpu& gpu) {
+            ++gpusUsed;
             if (tamper) tamper(gpu);
         };
         loop = std::make_unique<RenderLoop>(config);
@@ -358,7 +364,8 @@ TEST(loop_does_not_mind_others_coming_and_going) {
     NoValidationErrors guard;
     // Large enough to be copied by several threads.
     const auto picture = [](Fixture& f) { return f.frame(1920, 1080, PixelFormat::P216); };
-    Fixture lasting;
+    const auto gpus = devices();
+    Fixture lasting({}, gpus);
     lasting.loop->setWindow(std::make_shared<FakeWindow>());
     std::atomic<bool> stop{false};
     std::thread sender([&] {
@@ -369,19 +376,45 @@ TEST(loop_does_not_mind_others_coming_and_going) {
     });
     CHECK(lasting.waitForShown(1, 20s));
     for (int i = 0; i < 12; ++i) {
-        Fixture brief;
+        Fixture brief({}, i % 2 ? gpus : devices());
         brief.loop->setWindow(std::make_shared<FakeWindow>());
         for (int k = 0; k <= i % 4; ++k) brief.loop->submit(picture(brief));
         if (i % 3) CHECK(brief.waitForShown(1, 20s));
         const std::size_t before = lasting.shownCount();
-        brief.loop.reset();  // With its device, in the middle of what the other one is drawing.
+        brief.loop.reset();  // In the middle of what the other one is drawing, half of the time with its device.
         CHECK(lasting.waitForShown(before + 3, 20s));
         CHECK_EQ(brief.framesHeld.load(), 0);
     }
     stop = true;
     sender.join();
     CHECK_EQ(lasting.loop->stats().recoveries, 0);
-    CHECK_EQ(lasting.gpusCreated.load(), 1);
+    CHECK_EQ(lasting.gpusUsed.load(), 1);
+}
+
+TEST(loop_hands_its_device_on_to_the_next) {
+    NoValidationErrors guard;
+    const auto gpus = devices();
+    std::vector<VkDevice> used;
+    {
+        Fixture lasting({}, gpus);
+        lasting.loop->setWindow(std::make_shared<FakeWindow>());
+        lasting.loop->submit(lasting.frame());
+        REQUIRE(lasting.waitForShown(1));
+        for (const PixelFormat pixel : {PixelFormat::UYVY, PixelFormat::P216, PixelFormat::BGRA}) {
+            Fixture brief([&](Gpu& gpu) { used.push_back(gpu.device); }, gpus);
+            brief.loop->setWindow(std::make_shared<FakeWindow>());
+            brief.loop->submit(brief.frame(640, 360, pixel));
+            CHECK(brief.waitForShown(1));
+            CHECK_EQ(gpus->spare(), 0u);
+            brief.loop.reset();
+            CHECK_EQ(gpus->spare(), 1u);
+        }
+        CHECK_EQ(used.size(), 3u);
+        CHECK(std::all_of(used.begin(), used.end(), [&](VkDevice d) { return d == used.front(); }));
+        lasting.loop->submit(lasting.frame());
+        CHECK(lasting.waitForShown(2));
+    }
+    CHECK_EQ(gpus->spare(), 0u);  // When nobody draws any more, there is no reason to keep any.
 }
 
 TEST(loop_survives_any_stream_of_formats_and_settings) {
@@ -481,7 +514,7 @@ TEST(loop_keeps_what_it_has_compiled_even_if_it_is_killed) {
     gCacheReads = 0;
     gCacheSize = 1000;
     {
-        Fixture f([](Gpu& gpu) { gpu.vk.GetPipelineCacheData = readCache; }, true, path);
+        Fixture f([](Gpu& gpu) { gpu.vk.GetPipelineCacheData = readCache; }, devices(path));
         f.loop->setWindow(std::make_shared<FakeWindow>());
         f.loop->submit(f.frame());
         CHECK(eventually([&] { return kept() == 1000; }));  // While everything is still running.
@@ -496,13 +529,41 @@ TEST(loop_keeps_what_it_has_compiled_even_if_it_is_killed) {
     CHECK_EQ(gCacheReads.load(), 2);
     {
         // What is there now means nothing to the real driver, which has to do without and then puts it right.
-        Fixture f({}, true, path);
+        Fixture f({}, devices(path));
         f.loop->setWindow(std::make_shared<FakeWindow>());
         f.loop->submit(f.frame());
         CHECK(f.waitForShown(1));
         CHECK(eventually([&] { return kept() != 0 && kept() != 2000; }));
     }
     std::filesystem::remove_all(directory);
+}
+
+TEST(loop_hands_on_no_device_that_has_failed) {
+    const auto gpus = devices();
+    Fixture lasting({}, gpus);
+    lasting.loop->setWindow(std::make_shared<FakeWindow>());
+    lasting.loop->submit(lasting.frame());
+    REQUIRE(lasting.waitForShown(1));
+    for (int i = 0; i < 2; ++i) {
+        Fixture brief({}, gpus);
+        brief.loop->setWindow(std::make_shared<FakeWindow>());
+        brief.loop->submit(brief.frame());
+        CHECK(brief.waitForShown(1));
+    }
+    CHECK_EQ(gpus->spare(), 1u);
+
+    gLoseDeviceIn = 0;
+    Fixture failing(tamper, gpus);
+    failing.loop->setWindow(std::make_shared<FakeWindow>());
+    failing.loop->submit(failing.frame());
+    REQUIRE(failing.waitForShown(1));
+    CHECK_EQ(failing.loop->stats().recoveries, 1);
+    CHECK_EQ(failing.gpusUsed.load(), 2);
+    CHECK_EQ(gpus->spare(), 0u);
+
+    lasting.loop->submit(lasting.frame());
+    CHECK(lasting.waitForShown(2));
+    CHECK_EQ(lasting.loop->stats().recoveries, 0);
 }
 
 TEST(loop_rebuilds_a_lost_device) {
@@ -521,7 +582,7 @@ TEST(loop_rebuilds_a_lost_device) {
     }
     const RenderStats s = f.loop->stats();
     CHECK_EQ(s.recoveries, 3);
-    CHECK_EQ(f.gpusCreated.load(), 4);
+    CHECK_EQ(f.gpusUsed.load(), 4);
     CHECK(!s.failed);
     CHECK(s.lastError.find("VK_ERROR_DEVICE_LOST") != std::string::npos);
 }
@@ -562,7 +623,7 @@ TEST(loop_presents_a_frame_again_if_that_failed) {
             f.loop->submit(f.frame());
             REQUIRE(f.waitForShown(i));
         }
-        CHECK_EQ(f.gpusCreated.load(), 1);
+        CHECK_EQ(f.gpusUsed.load(), 1);
         CHECK_EQ(f.loop->stats().recoveries, error == VK_ERROR_SURFACE_LOST_KHR ? 1 : 0);
     }
 }

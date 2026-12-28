@@ -58,7 +58,7 @@ public:
     void shutDown();
 
 private:
-    explicit Engine(Config config) : config_(std::move(config)) {}
+    explicit Engine(Config config);
 
     void announce();
     std::string locate(const std::string& name) const;
@@ -69,6 +69,7 @@ private:
     std::string describe(uint64_t version) const;
 
     const Config config_;
+    const std::shared_ptr<GpuPool> gpus_;
 
     std::mutex adminMutex_;  ///< Held for the whole of start() and setDiscovering().
     std::unique_ptr<Finder> finder_;

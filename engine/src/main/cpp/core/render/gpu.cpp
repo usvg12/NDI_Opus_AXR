@@ -251,6 +251,37 @@ void Gpu::savePipelineCache() {
     if (saveChecked(pipelineCachePath_, data)) savedSize_ = most;
 }
 
+std::unique_ptr<Gpu> GpuPool::take() {
+    {
+        std::lock_guard lock(mutex_);
+        ++inUse_;
+        if (!spare_.empty()) {
+            std::unique_ptr<Gpu> gpu = std::move(spare_.back());
+            spare_.pop_back();
+            return gpu;
+        }
+    }
+    try {
+        return std::make_unique<Gpu>(options_);
+    } catch (...) {
+        giveBack(nullptr, false);
+        throw;
+    }
+}
+
+void GpuPool::giveBack(std::unique_ptr<Gpu> gpu, bool usable) {
+    std::lock_guard lock(mutex_);
+    if (usable) spare_.push_back(std::move(gpu));
+    // With none in use, nobody is drawing, and nobody can begin before this is done. After a failure, the spare ones
+    // may be no better, or take up the memory that was missing.
+    if (--inUse_ == 0 || !usable) spare_.clear();
+}
+
+std::size_t GpuPool::spare() const {
+    std::lock_guard lock(mutex_);
+    return spare_.size();
+}
+
 uint32_t Gpu::memoryType(uint32_t allowed, VkMemoryPropertyFlags required, VkMemoryPropertyFlags preferred) const {
     VkPhysicalDeviceMemoryProperties memory;
     vk.GetPhysicalDeviceMemoryProperties(physicalDevice, &memory);

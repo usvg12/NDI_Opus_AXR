@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstddef>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -81,6 +82,26 @@ private:
     std::size_t savedSize_ = 0;  ///< pipelineCacheSize() when the file was last read or written.
     VkDebugUtilsMessengerEXT messenger_ = VK_NULL_HANDLE;
     static std::atomic<int> validationErrors_;
+};
+
+/// Where devices come from. One that is handed back waits here for the next to need one, as long as others are in use.
+///
+/// The next one is spared the time it takes to set one up. And no device is destroyed while another is drawing, unless
+/// it has failed: any app may do that, but Google's emulator crashes (seen with version 37.3.10).
+class GpuPool {
+public:
+    explicit GpuPool(Gpu::Options options) : options_(std::move(options)) {}
+
+    std::unique_ptr<Gpu> take();  ///< Throws GpuError.
+    /// Everything made with it must be gone. Pass `usable` = false if it has failed.
+    void giveBack(std::unique_ptr<Gpu> gpu, bool usable);
+    std::size_t spare() const;
+
+private:
+    const Gpu::Options options_;
+    mutable std::mutex mutex_;
+    std::vector<std::unique_ptr<Gpu>> spare_;
+    int inUse_ = 0;
 };
 
 /// A buffer in host-visible memory, mapped for as long as it exists.
