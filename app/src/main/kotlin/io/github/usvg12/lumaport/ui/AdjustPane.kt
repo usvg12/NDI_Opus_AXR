@@ -80,13 +80,9 @@ fun AdjustPane(
         Pane(
             stringResource(tab.label), onClose, Modifier.weight(1f),
             actions = {
-                val untouched = when (tab) {
-                    AdjustTab.Picture -> state.settings.picture == PictureSettings()
-                    AdjustTab.Cutout -> state.settings.cutout == CutoutSettings()
-                    AdjustTab.Sound -> state.settings.sound == SoundSettings() && state.settings.playback.audioDelayMs == 0
-                    else -> true
+                if (state.settings.withDefaults(tab) != state.settings) {
+                    TextButton({ onChange { it.withDefaults(tab) } }) { Text(stringResource(R.string.reset_all)) }
                 }
-                if (!untouched) TextButton({ onChange { it.withDefaults(tab) } }) { Text(stringResource(R.string.reset_all)) }
             },
         ) {
             when (tab) {
@@ -109,7 +105,6 @@ private fun SourceSettings.withDefaults(tab: AdjustTab) = when (tab) {
     else -> this
 }
 
-private fun percent(value: Float) = "${(value * 100).roundToInt()} %"
 private fun signedPercent(value: Float) = (value * 100).roundToInt().let { if (it > 0) "+$it %" else "$it %" }
 
 @Composable
@@ -254,14 +249,14 @@ private fun SignalTab(state: ScreenState, onWebControl: (String) -> Unit, onChan
     ChoiceSetting(
         stringResource(R.string.precision),
         listOf(Precision.Auto to stringResource(R.string.automatic), Precision.Best to stringResource(R.string.precision_best), Precision.Fastest to stringResource(R.string.precision_fastest)),
-    if (state.viewer.webControl.isNotBlank()) {
-        ActionButton(stringResource(R.string.web_control)) { onWebControl(state.viewer.webControl) }
-    }
         p.precision, { v -> onChange { it.copy(precision = v) } },
         stringResource(if (state.viewer.reducedPrecision) R.string.precision_reduced else R.string.precision_detail),
     )
     SwitchSetting(stringResource(R.string.preview), p.preview, { v -> onChange { it.copy(preview = v) } }, stringResource(R.string.preview_detail))
     SwitchSetting(stringResource(R.string.smooth), p.smooth, { v -> onChange { it.copy(smooth = v) } }, stringResource(R.string.smooth_detail))
+    if (state.viewer.webControl.isNotBlank()) {
+        ActionButton(stringResource(R.string.web_control)) { onWebControl(state.viewer.webControl) }
+    }
     Heading(stringResource(R.string.tally))
     Hint(stringResource(R.string.tally_detail))
     SwitchSetting(stringResource(R.string.tally_program), p.tallyProgram, { v -> onChange { it.copy(tallyProgram = v) } })

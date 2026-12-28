@@ -30,8 +30,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -121,7 +123,7 @@ private fun NowShowing(state: ScreenState, modifier: Modifier = Modifier) = Colu
         val video = viewer.video?.takeIf { viewer.shown }
         // A long name gives way to the format.
         if (host.isNotBlank()) Detail(host.asName(), Modifier.weight(1f, fill = false))
-        if (host.isNotBlank() && video != null) Detail("·")
+        if (host.isNotBlank() && video != null) Detail("·", Modifier.clearAndSetSemantics {})
         if (video != null) Detail(video.summary())
     }
 }
@@ -152,10 +154,11 @@ private fun Volume(
         else onChange { it.copy(sound = it.sound.copy(muted = !silent, volume = if (it.sound.volume == 0f) 1f else it.sound.volume)) }
     }, tint = if (silent) Signal.Caution else MaterialTheme.colorScheme.onSurface)
     val description = stringResource(R.string.volume)
+    val volume = if (silent) 0f else sound.volume.coerceIn(0f, 1f)
     if (slider) ValueSlider(
-        if (silent) 0f else sound.volume.coerceIn(0f, 1f),
-        { volume -> onChange { it.copy(sound = it.sound.copy(volume = volume, muted = false)) } },
-        Modifier.padding(end = 12.dp).width(112.dp).semantics { contentDescription = description },
+        volume,
+        { v -> onChange { it.copy(sound = it.sound.copy(volume = v, muted = false)) } },
+        Modifier.padding(end = 12.dp).width(112.dp).semantics { contentDescription = description; stateDescription = percent(volume) },
     )
 }
 

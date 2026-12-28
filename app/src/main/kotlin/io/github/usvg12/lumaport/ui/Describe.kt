@@ -13,9 +13,13 @@ import io.github.usvg12.lumaport.engine.RuntimeInfo
 import io.github.usvg12.lumaport.engine.RuntimeStatus
 import io.github.usvg12.lumaport.engine.VideoInfo
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /** 59.94, 50, 23.98. */
 fun formatRate(fps: Double): String = String.format(Locale.ROOT, "%.2f", fps).trimEnd('0').trimEnd('.')
+
+/** 0.5 as "50 %". */
+fun percent(value: Float): String = "${(value * 100).roundToInt()} %"
 
 /** 1920 × 1080p59.94, 1920 × 1080i25, or 1920 × 1080p if there is no steady rate. */
 fun VideoInfo.summary(): String = "$width × $height${if (interlaced) "i" else "p"}${if (fps > 0) formatRate(fps) else ""}"
