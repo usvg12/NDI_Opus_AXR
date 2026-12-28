@@ -109,9 +109,11 @@ class FlatAppTest {
 
         val library = AppRule.fakeNdi.readBytes()
         pick("This is the read-me".toByteArray())
-        compose.until("the first explanation") { isThere("That file is not a library. The right one is called libndi.so.") }
+        compose.until("the first explanation") { isThere("That is not the NDI library. The right file is called libndi.so.") }
         pick(library.copyOf().also { it[18] = 0x28 })
         compose.until("the second explanation") { isThere("That library is for another processor. Take the one from the arm64-v8a folder.") }
+        pick(library.copyOf(library.size - 1))
+        compose.until("the third explanation") { isThere("The end of that file is missing. Copy it to this device again.") }
         assertThat(device.receiver.library.hasImported()).isFalse()
 
         pick(library)

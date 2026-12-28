@@ -39,7 +39,8 @@
     <string name="import_runtime">Choose the file</string>
     <string name="import_other_runtime">Use another file</string>
     <string name="remove_runtime">Remove</string>
-    <string name="import_not_library">That file is not a library. The right one is called libndi.so.</string>
+    <string name="import_not_ndi">That is not the NDI library. The right file is called libndi.so.</string>
+    <string name="import_incomplete">The end of that file is missing. Copy it to this device again.</string>
     <string name="import_wrong_processor">That library is for another processor. Take the one from the arm64-v8a folder.</string>
     <string name="import_failed">The file could not be read.</string>
 

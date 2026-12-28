@@ -76,8 +76,9 @@ private fun rememberActions(receiver: Receiver, ui: UiState, inRoom: Boolean): A
             ui.importResult = null
             ui.importResult = when (receiver.library.import(context.contentResolver, uri)) {
                 NdiLibrary.ImportResult.Done -> null  // The runtime's own state says the rest.
-                NdiLibrary.ImportResult.NotALibrary -> texts.getString(R.string.import_not_library)
+                NdiLibrary.ImportResult.NotNdi -> texts.getString(R.string.import_not_ndi)
                 NdiLibrary.ImportResult.WrongProcessor -> texts.getString(R.string.import_wrong_processor)
+                NdiLibrary.ImportResult.Incomplete -> texts.getString(R.string.import_incomplete)
                 NdiLibrary.ImportResult.Failed -> texts.getString(R.string.import_failed)
             }
         }
