@@ -50,6 +50,7 @@ A file chosen in the app has priority over one that was built in.
 | *That library is for another processor* | It is from another folder of the SDK. Take the one from `arm64-v8a`. |
 | *That is not the NDI library* | It is something else, such as the installer, or a `.zip` that still has to be unpacked. |
 | *The end of that file is missing* | Copying or downloading it was interrupted. |
+| *This device has no app to choose files with* | Put the library into the app when building it, as described above. |
 | *The NDI library does not work* | Android refuses to load it, or it is not NDI's. *Settings → NDI library* shows Android's own explanation. |
 
 **A source is not listed.** NDI finds sources by multicast DNS, which stays within one network and which some access points

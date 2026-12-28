@@ -85,6 +85,9 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 A release build is signed with your debug key unless there is a `keystore.properties` with `storeFile`, `storePassword`,
 `keyAlias` and `keyPassword`. The debug build is a separate app beside it, larger and slower.
 
+GitHub keeps a finished app for every push as well (*Actions*, then *Artifacts* below a run). Each of those has a key of its
+own, and Android accepts an update only with the same key, so uninstall the previous one first.
+
 Then give the app the NDI library. Copy it to the headset and choose it under *Sources → Choose the file*:
 
 ```bash
