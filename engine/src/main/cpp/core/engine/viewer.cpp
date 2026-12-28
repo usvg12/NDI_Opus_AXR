@@ -8,8 +8,6 @@
 namespace lp {
 namespace {
 
-constexpr int64_t kNobodyListensNs = 200 * kNsPerMs;  // Far beyond the time between two requests of any output.
-
 void write(JsonWriter& json, const char* name, const SampleWindow::Summary& s) {
     json.key(name).beginObject().field("p50", s.p50).field("p95", s.p95).field("max", s.max).endObject();
 }
@@ -37,9 +35,6 @@ void Viewer::renderAudio(float* out, int frames) {
         std::fill_n(out, static_cast<std::size_t>(frames) * AudioPipeline::kOutputChannels, 0.0f);
         return;
     }
-    const int64_t now = nowNs();
-    if (now - audioRenderedNs_ > kNobodyListensNs) audio_.dropBacklog();
-    audioRenderedNs_ = now;
     audio_.render(out, frames);
 }
 

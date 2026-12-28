@@ -114,10 +114,17 @@ is done while drawing. A flat display gets one eye only.
 The output pulls sound whenever it needs some, and that call never waits for anything and never allocates memory. Everything
 else serves two goals: a buffer as small as the network allows, and no clicks.
 
-The sender's clock and ours never quite agree, which would drain or fill any buffer in the end.
-`AudioPipeline` notes twice a second how close it came to running dry. From that it estimates the difference between the
-clocks, keeps a safety margin that follows the irregularity actually seen (6 to 120 ms), and plays very slightly faster or
-slower through a high-quality resampler: at most 0.6 %, or a tenth of a semitone, and normally far less.
+The sender's clock and ours never quite agree, which would drain or fill any buffer in the end. So `AudioPipeline` compares
+for every packet when it arrived with when the output might have asked for it. This reserve does not depend on how big
+packets are, or on how many pieces an output takes in a row. Twice a second, the smallest one tells how the two clocks differ
+and how irregular the network is. The safety margin follows that (4 to 120 ms), and remembers irregularities for longer if
+they come back after having been forgotten. A high-quality resampler keeps to the margin by playing very slightly faster or
+slower: at most 0.6 %, or a tenth of a semitone, and normally far less.
+
+When a network has stood still, it then delivers everything at once. That would leave the sound behind the picture, so
+whatever there has been no use for during a tenth of a second is skipped. Some sources always send sound in lumps. Packets
+of any size are recognized as such; if small ones always come together, the first skips turn out to be wrong, and from then
+on it waits longer.
 
 After a pause, while an output is being exchanged for example, sound goes on with what arrives then. What has piled up in the
 meantime is dropped, but not what was learned about the network and the clocks.

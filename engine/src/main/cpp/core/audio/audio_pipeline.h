@@ -2,9 +2,11 @@
 
 #include <atomic>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <vector>
 
+#include "core/base/clock.h"
 #include "core/video/stream_source.h"
 
 namespace lp {
@@ -31,12 +33,13 @@ enum class LevelReference : uint8_t {
 
 /// Turns a network audio stream into a steady one for the output device.
 ///
-/// The sender's audio clock and ours never quite agree, and packets arrive in lumps. What matters for both
-/// latency and reliability is how close the buffer comes to running dry, so twice a second this notes the
-/// emptiest it has been and
+/// The sender's audio clock and ours never quite agree, packets arrive in lumps, and the device takes sound in lumps
+/// of its own. What matters for both latency and reliability is a packet's reserve: how long it arrives before the
+/// device might ask for it. Twice a second this notes the smallest one and
 ///   - estimates from that both the true level and the difference between the two clocks (an alpha-beta filter),
 ///   - tracks how far below the usual level late packets push it, which sets the safety margin, and
-///   - resamples very slightly faster or slower to keep the emptiest moment at that margin.
+///   - resamples very slightly faster or slower to keep the smallest reserve at that margin.
+/// What a stall of the network leaves behind is far too much for that, and is skipped.
 ///
 /// push() and render() may each be called from one thread. render() is real-time safe: it never locks,
 /// allocates, or waits.
@@ -44,7 +47,7 @@ class AudioPipeline {
 public:
     static constexpr int kOutputChannels = 2;
 
-    explicit AudioPipeline(int outputSampleRate);
+    explicit AudioPipeline(int outputSampleRate, int64_t (*clock)() = nowNs);
     ~AudioPipeline();
     AudioPipeline(const AudioPipeline&) = delete;
     AudioPipeline& operator=(const AudioPipeline&) = delete;
@@ -53,12 +56,9 @@ public:
 
     void push(const AudioBlock& block);
 
-    /// Fills `frames` interleaved stereo frames, with silence where there is nothing to play.
+    /// Fills `frames` interleaved stereo frames, with silence where there is nothing to play. After a pause it goes on
+    /// with what arrives then, not with what has arrived in the meantime.
     void render(float* out, int frames);
-
-    /// Forgets the sound that has piled up while nobody was calling render(), but nothing that has been learned
-    /// about the network. For the thread that calls render().
-    void dropBacklog();
 
     /// Drops buffered audio, for example when the source changes. Callable from any thread.
     void flush() {
@@ -99,12 +99,17 @@ private:
     class Ring;
     struct Converter;  // Resampling filter for one input rate.
 
+    static constexpr double kNever = std::numeric_limits<double>::infinity();
+
     void mixDown(const AudioBlock& block, float* out) const;
+    void trackDevice(int frames);
     void adoptPending();
+    void dropBacklog();
     void restart();
-    bool advanceBuffering(int frames);
+    int advanceBuffering(int frames);
     void renderChunk(float* out, int frames);
     void trackLevel(int frames);
+    void startWindow();
     void endOfWindow();
     void observeJitter(double dipMs);
     double marginMs() const;
@@ -112,9 +117,12 @@ private:
     void applyGain(float* out, int frames);
     double step() const;
     double availableFrames() const;
+    double deadline() const;
     double targetMs() const;
+    double seconds() const { return static_cast<double>(clock_()) / kNsPerSec; }
 
     const int outputRate_;
+    int64_t (*const clock_)();
     const std::unique_ptr<Ring> ring_;
 
     // Hand-over of a new filter from push() to render(). `pending_` is owned by whoever swaps it out; `retired_`
@@ -122,12 +130,24 @@ private:
     std::atomic<Converter*> pending_{nullptr};
     std::atomic<Converter*> retired_{nullptr};
 
+    /// When packets arrive, less the length of all the sound before them, which would always be the same moment if the
+    /// network were even: the latest since render() last asked. In seconds, like all moments here.
+    std::atomic<double> arrival_{-kNever};
+
     // push() only.
     int inputRate_ = 0;
     std::vector<float> mixBuffer_;
     int loudBlocks_ = 0;
 
-    // render() only.
+    // render() only, all that follows. First what the device does. It may take several pieces in a row, and not quite
+    // on time.
+    double now_ = 0;               ///< When it asked for this piece.
+    int64_t taken_ = 0;            ///< Frames it has taken, with this piece.
+    double pace_ = kNever;         ///< When it asks for frames, less the length of all those before: the earliest lately,
+    double paceBefore_ = kNever;   ///< and before that.
+    double paceSince_ = 0;
+    double due_ = 0;               ///< By when it might have asked for the frame that is rendered next.
+
     Converter* active_ = nullptr;
     bool playing_ = false;
     double position_ = 0;          ///< Fractional read position, in input frames past the ring's read index.
@@ -136,20 +156,28 @@ private:
     double pendingSkip_ = 0;       ///< Input frames to jump over, cross-fading, in the next chunk.
 
     // Measurements over the current window.
-    double windowMinFrames_ = 0;
+    double windowLeastMs_ = 0;     ///< The smallest reserve.
     double windowSumFrames_ = 0;
     int windowElapsed_ = 0;        ///< In output frames.
 
+    // Far more sound than there is any use for.
+    double surplusMs_ = kNever;    ///< The least it has been,
+    double surplusSince_ = 0;      ///< since then.
+    double patienceSeconds_ = 0;   ///< It takes this long to be skipped.
+    double skippedSeconds_ = 0;    ///< By the last skip, until it has proved right.
+
     // Estimates carried from window to window.
     bool levelKnown_ = false;
-    double levelMs_ = 0;           ///< How full the buffer usually is at its emptiest.
+    double levelMs_ = 0;           ///< What the smallest reserve usually is.
     double drift_ = 0;             ///< How much faster the sender's clock runs than ours.
     int shifts_ = 0;               ///< Consecutive windows that disagreed wildly with the estimate.
-    double jitterMs_ = 0;          ///< How far below levelMs_ the buffer has recently dipped.
+    double jitterMs_ = 0;          ///< How far below levelMs_ it has recently been.
     double calmSeconds_ = 0;       ///< Since jitter last mattered.
+    double holdSeconds_ = 0;       ///< For so long after that it is not forgotten.
+    bool forgetting_ = false;      ///< It has been, in part.
 
-    int startDelay_ = -1;          ///< Output frames to wait before playing; -1 until data arrives.
-    int64_t gapFrames_ = -1;       ///< Output frames since playback ran dry; -1 if it has not.
+    double lastArrival_ = -kNever; ///< As arrival_, for what waits to be played.
+    double dryDeadline_ = kNever;  ///< The deadline that was missed when playback ran dry. Never, if it has not.
     float gain_ = 0;
     float limiterGain_ = 1;
     int fadeInRemaining_ = 0;

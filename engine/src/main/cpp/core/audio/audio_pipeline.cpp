@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 #include <numbers>
+#include <utility>
 
 namespace lp {
 namespace {
@@ -16,10 +17,10 @@ constexpr int kMaxTaps = 256;
 
 constexpr double kInitialJitterMs = 4;
 constexpr double kSafetyMs = 4;              // On top of the jitter actually seen.
-constexpr double kMinMarginMs = 6;
 constexpr double kMaxMarginMs = 120;
 constexpr double kMaxJitterRiseMs = 10;      // Per event, so one freak stall does not cost minutes of delay.
-constexpr double kJitterHoldSeconds = 10;
+constexpr double kJitterHoldSeconds = 10;    // Doubled each time that this proves to have been too short,
+constexpr double kMaxJitterHoldSeconds = 600;
 constexpr double kJitterDecayPerWindow = 0.1;
 
 constexpr double kWindowSeconds = 0.5;
@@ -29,8 +30,11 @@ constexpr double kMaxInnovationMs = 4;       // One late packet must not look li
 constexpr double kShiftMs = 10;              // Two windows running this far out is a real change.
 constexpr double kMaxDrift = 0.002;
 
-constexpr double kSkipThresholdMs = 60;      // Beyond this, catching up by speed alone takes too long.
+constexpr double kSurplusMs = 60;            // Beyond this, catching up by speed alone takes too long.
+constexpr double kPatienceSeconds = 0.1;     // How long there has to be a surplus before it is skipped, to begin with.
+constexpr double kMaxPatienceSeconds = 1.2;
 constexpr double kPauseSeconds = 0.5;        // A longer gap means the source went quiet, not that it was late.
+constexpr double kNobodyListensSeconds = 0.2;  // Far beyond the time between two requests of any output.
 
 // Small errors are mostly measurement noise, so they are corrected gently; large ones are worth hurrying over.
 constexpr double kGentlePerMs = 0.00008;
@@ -52,9 +56,10 @@ double besselI0(double x) {
 
 float finiteOrZero(float x) { return std::fabs(x) < 64.0f ? x : 0.0f; }  // Also rejects NaN.
 
-void storeMax(std::atomic<float>& target, float value) {
-    float current = target.load(std::memory_order_relaxed);
-    while (value > current && !target.compare_exchange_weak(current, value, std::memory_order_relaxed)) {
+template <typename T>
+void storeMax(std::atomic<T>& target, T value) {
+    T current = target.load(std::memory_order_relaxed);
+    while (value > current && !target.compare_exchange_weak(current, value, std::memory_order_release, std::memory_order_relaxed)) {
     }
 }
 
@@ -74,6 +79,10 @@ public:
         std::copy_n(frames + first * 2, (count - first) * 2, data_.begin());
         write_.store(w + count, std::memory_order_release);
     }
+
+    /// Frames written, and given back, since the beginning. For the thread that does so.
+    std::size_t written() const { return write_.load(std::memory_order_relaxed); }
+    std::size_t consumed() const { return read_.load(std::memory_order_relaxed); }
 
     std::size_t readable() const {
         return write_.load(std::memory_order_acquire) - read_.load(std::memory_order_relaxed);
@@ -133,8 +142,8 @@ struct AudioPipeline::Converter {
     std::vector<float> table;
 };
 
-AudioPipeline::AudioPipeline(int outputSampleRate)
-    : outputRate_(outputSampleRate), ring_(std::make_unique<Ring>()), jitterMs_(kInitialJitterMs) {
+AudioPipeline::AudioPipeline(int outputSampleRate, int64_t (*clock)())
+    : outputRate_(outputSampleRate), clock_(clock), ring_(std::make_unique<Ring>()), jitterMs_(kInitialJitterMs) {
     const int maxRatio = 384000 / outputSampleRate + 1;
     scratch_.resize(static_cast<std::size_t>((kChunkFrames * (maxRatio + 1) + kMaxTaps + 2) * 2));
     fadeBuffer_.resize(static_cast<std::size_t>(kChunkFrames * 2));
@@ -230,7 +239,9 @@ void AudioPipeline::push(const AudioBlock& block) {
 
     // Until render() has picked up the new filter, the ring may hold audio at the old rate.
     if (pending_.load(std::memory_order_acquire)) return;
+    const double arrival = seconds() - static_cast<double>(ring_->written()) / inputRate_;
     ring_->write(mixBuffer_.data(), static_cast<std::size_t>(block.samples));
+    storeMax(arrival_, arrival);
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -242,20 +253,29 @@ double AudioPipeline::availableFrames() const {
     return static_cast<double>(ring_->readable()) - position_ - active_->taps / 2.0;
 }
 
-double AudioPipeline::marginMs() const { return std::clamp(kSafetyMs + jitterMs_, kMinMarginMs, kMaxMarginMs); }
+/// When the device might ask for input, less the length of all the input before it. A packet's reserve is this less its
+/// arrival.
+double AudioPipeline::deadline() const {
+    return due_ - (static_cast<double>(ring_->consumed()) + position_ + active_->taps / 2.0) / active_->rate;
+}
 
-/// Where the emptiest moment should be.
+double AudioPipeline::marginMs() const { return std::min(kSafetyMs + jitterMs_, kMaxMarginMs); }
+
+/// What the smallest reserve should be.
 double AudioPipeline::targetMs() const {
     return marginMs() + static_cast<double>(extraDelayMs_.load(std::memory_order_relaxed));
 }
 
+/// Forgets the sound that is waiting, but nothing that has been learned about the network.
 void AudioPipeline::dropBacklog() {
+    arrival_.exchange(-kNever, std::memory_order_acquire);  // First, so that no sound is ever left without.
     ring_->consume(ring_->readable());
     playing_ = false;
     position_ = active_ ? active_->history() : 0;
     pendingSkip_ = 0;
-    startDelay_ = -1;
-    gapFrames_ = -1;
+    skippedSeconds_ = 0;
+    lastArrival_ = -kNever;
+    dryDeadline_ = kNever;
 }
 
 void AudioPipeline::restart() {
@@ -263,6 +283,15 @@ void AudioPipeline::restart() {
     drift_ = 0;
     jitterMs_ = kInitialJitterMs;
     calmSeconds_ = 0;
+    holdSeconds_ = kJitterHoldSeconds;
+    forgetting_ = false;
+    patienceSeconds_ = kPatienceSeconds;
+}
+
+void AudioPipeline::startWindow() {
+    windowLeastMs_ = kNever;
+    windowSumFrames_ = 0;
+    windowElapsed_ = 0;
 }
 
 void AudioPipeline::adoptPending() {
@@ -273,54 +302,74 @@ void AudioPipeline::adoptPending() {
     restart();
 }
 
-/// Returns true once playback should begin.
-bool AudioPipeline::advanceBuffering(int frames) {
-    if (gapFrames_ >= 0) gapFrames_ += frames;
-    if (availableFrames() < frames * step() + 1) return false;
-
-    if (startDelay_ < 0) {
-        if (gapFrames_ >= 0) {
-            const double gapSeconds = static_cast<double>(gapFrames_) / outputRate_;
-            if (gapSeconds < kPauseSeconds) {
-                // Late by about this much more than the margin allowed for.
-                statUnderruns_.fetch_add(1, std::memory_order_relaxed);
-                observeJitter(jitterMs_ + gapSeconds * 1000);
-            }
-            gapFrames_ = -1;
-        }
-        // Waiting out the margin, rather than waiting for the buffer to reach some level, gives the same
-        // result whatever size the source's packets are. The device takes a whole callback's worth at a time,
-        // so that much is needed on top.
-        startDelay_ = static_cast<int>(targetMs() * outputRate_ / 1000) + frames;
+void AudioPipeline::trackDevice(int frames) {
+    const double previous = std::exchange(now_, seconds());
+    const bool pause = now_ - previous > kNobodyListensSeconds;
+    if (pause) dropBacklog();
+    if (pause || now_ - paceSince_ >= kWindowSeconds) {
+        paceBefore_ = pause ? kNever : pace_;
+        pace_ = kNever;
+        paceSince_ = now_;
     }
-    startDelay_ -= frames;
-    if (startDelay_ > 0) return false;
+    const double before = static_cast<double>(taken_) / outputRate_;
+    taken_ += frames;
+    pace_ = std::min(pace_, now_ - static_cast<double>(taken_) / outputRate_);
+    due_ = std::min(pace_, paceBefore_) + before;
+}
 
-    startDelay_ = -1;
+/// Returns how many of the frames should still be silent. After that, playback begins.
+int AudioPipeline::advanceBuffering(int frames) {
+    lastArrival_ = std::max(lastArrival_, arrival_.exchange(-kNever, std::memory_order_acquire));
+    if (availableFrames() < frames * step() + 1 || lastArrival_ == -kNever) return frames;
+
+    if (dryDeadline_ < kNever) {
+        const double lateSeconds = lastArrival_ - dryDeadline_;
+        if (lateSeconds < kPauseSeconds || lateSeconds < skippedSeconds_) {
+            statUnderruns_.fetch_add(1, std::memory_order_relaxed);
+            if (lateSeconds < skippedSeconds_) {
+                // Without the last skip it would not have run dry: sound always comes in lumps as big as that here.
+                patienceSeconds_ = std::min(patienceSeconds_ * 2, kMaxPatienceSeconds);
+            } else {
+                if (std::exchange(forgetting_, false)) holdSeconds_ = std::min(holdSeconds_ * 2, kMaxJitterHoldSeconds);
+                observeJitter(jitterMs_ + lateSeconds * 1000);  // That much more than the margin allowed for.
+            }
+        }
+        skippedSeconds_ = 0;
+        dryDeadline_ = kNever;
+    }
+
+    // Every frame of silence adds to the reserve of all that comes after it.
+    const double missingMs = targetMs() - (deadline() - lastArrival_) * 1000;
+    const double silent = std::max(0.0, std::ceil(missingMs * outputRate_ / 1000));
+    if (silent >= frames) return frames;
+
+    due_ += silent / outputRate_;
     playing_ = true;
+    lastArrival_ = -kNever;
     levelKnown_ = false;
-    windowMinFrames_ = kRingFrames;
-    windowSumFrames_ = 0;
-    windowElapsed_ = 0;
+    surplusMs_ = kNever;
+    surplusSince_ = now_;
+    startWindow();
     correction_ = correctionTarget_ = drift_;
     fadeInRemaining_ = outputRate_ / 200;
-    return true;
+    return static_cast<int>(silent);
 }
 
 void AudioPipeline::render(float* out, int frames) {
+    trackDevice(frames);
     if (flushRequested_.exchange(false, std::memory_order_acq_rel)) restart();
     adoptPending();
 
-    int done = 0;
-    if (active_ && (playing_ || advanceBuffering(frames))) {
-        while (done < frames && playing_) {
-            const int chunk = std::min(kChunkFrames, frames - done);
-            renderChunk(out + done * 2, chunk);
-            done += chunk;
-        }
+    const int silent = playing_ ? 0 : active_ ? advanceBuffering(frames) : frames;
+    int done = silent;
+    while (done < frames && playing_) {
+        const int chunk = std::min(kChunkFrames, frames - done);
+        renderChunk(out + done * 2, chunk);
+        done += chunk;
     }
+    std::fill(out, out + silent * 2, 0.0f);
     std::fill(out + done * 2, out + frames * 2, 0.0f);
-    if (done > 0) applyGain(out, done);
+    if (done > silent) applyGain(out + silent * 2, done - silent);
 
     statPlaying_.store(playing_, std::memory_order_relaxed);
     statMarginMs_.store(static_cast<float>(marginMs()), std::memory_order_relaxed);
@@ -331,6 +380,7 @@ void AudioPipeline::renderChunk(float* out, int frames) {
     const double available = availableFrames();
     if (available < frames * s + 1) {
         // Ran dry: play what there is, fading out, and hold the position so that nothing is skipped.
+        dryDeadline_ = deadline();
         const int playable = std::clamp(static_cast<int>((available - 1) / s), 0, frames);
         if (playable > 0) {
             resample(position_, s, out, playable);
@@ -344,8 +394,7 @@ void AudioPipeline::renderChunk(float* out, int frames) {
         }
         std::fill(out + playable * 2, out + frames * 2, 0.0f);
         playing_ = false;
-        startDelay_ = -1;
-        gapFrames_ = frames - playable;
+        pendingSkip_ = 0;
     } else {
         resample(position_, s, out, frames);
         if (pendingSkip_ > 0 && available - pendingSkip_ >= frames * s + 1) {
@@ -356,9 +405,11 @@ void AudioPipeline::renderChunk(float* out, int frames) {
                 out[i * 2 + 1] += (fadeBuffer_[static_cast<std::size_t>(i * 2 + 1)] - out[i * 2 + 1]) * mix;
             }
             position_ += pendingSkip_;
+            skippedSeconds_ = pendingSkip_ / active_->rate;
         }
         pendingSkip_ = 0;
         position_ += frames * s;
+        due_ += static_cast<double>(frames) / outputRate_;
         trackLevel(frames);
     }
 
@@ -374,31 +425,45 @@ void AudioPipeline::renderChunk(float* out, int frames) {
 void AudioPipeline::trackLevel(int frames) {
     correction_ += (correctionTarget_ - correction_) * std::min(1.0, frames / (0.05 * outputRate_));
 
-    const double available = availableFrames();
-    windowMinFrames_ = std::min(windowMinFrames_, available);
-    windowSumFrames_ += available * frames;
+    windowSumFrames_ += availableFrames() * frames;
     windowElapsed_ += frames;
-    if (windowElapsed_ < kWindowSeconds * outputRate_) return;
+    const double reserveMs = (deadline() - arrival_.exchange(-kNever, std::memory_order_acquire)) * 1000;
+    windowLeastMs_ = std::min(windowLeastMs_, reserveMs);
 
+    surplusMs_ = std::min(surplusMs_, reserveMs - targetMs());
+    if (surplusMs_ < kSurplusMs) {
+        surplusMs_ = kNever;
+        surplusSince_ = now_;
+    } else if (surplusMs_ < kNever && now_ - surplusSince_ >= patienceSeconds_) {
+        // For all this time every packet has come far too early to be of any use, so that is pure delay. It remains of
+        // a stall, after which the network has delivered everything at once.
+        pendingSkip_ = std::floor(surplusMs_ * active_->rate / 1000);
+        surplusMs_ = kNever;
+        surplusSince_ = now_;
+        levelKnown_ = false;
+        correctionTarget_ = drift_;
+        startWindow();
+        return;
+    }
+
+    // Big packets can take longer than that.
+    if (windowElapsed_ < kWindowSeconds * outputRate_ || windowLeastMs_ == kNever) return;
     endOfWindow();
-    windowMinFrames_ = kRingFrames;
-    windowSumFrames_ = 0;
-    windowElapsed_ = 0;
+    startWindow();
 }
 
 void AudioPipeline::endOfWindow() {
-    const double msPerFrame = 1000.0 / active_->rate;
-    const double emptiestMs = windowMinFrames_ * msPerFrame;
+    skippedSeconds_ = 0;  // It has gone well for a whole window since.
     const double windowMs = 1000.0 * windowElapsed_ / outputRate_;
 
     if (levelKnown_) {
         // What our own speed change should have done to the level, given how the clocks differ.
         levelMs_ -= (correctionTarget_ - drift_) * windowMs;
-        const double innovation = emptiestMs - levelMs_;
+        const double innovation = windowLeastMs_ - levelMs_;
         observeJitter(-innovation);
         shifts_ = std::fabs(innovation) > kShiftMs ? shifts_ + 1 : 0;
         if (shifts_ >= 2) {
-            levelMs_ = emptiestMs;
+            levelMs_ = windowLeastMs_;
             shifts_ = 0;
         } else {
             const double limited = std::clamp(innovation, -kMaxInnovationMs, kMaxInnovationMs);
@@ -407,25 +472,19 @@ void AudioPipeline::endOfWindow() {
         }
     } else {
         levelKnown_ = true;
-        levelMs_ = emptiestMs;
+        levelMs_ = windowLeastMs_;
         shifts_ = 0;
     }
 
-    double errorMs = levelMs_ - targetMs();
-    if (emptiestMs - targetMs() > kSkipThresholdMs) {
-        // At no time in this window was there a use for this much audio, so it is pure delay.
-        pendingSkip_ = std::floor((emptiestMs - targetMs()) / msPerFrame);
-        levelMs_ = targetMs();
-        errorMs = 0;
-    }
+    const double errorMs = levelMs_ - targetMs();
     const double hurry = std::copysign(std::max(0.0, std::fabs(errorMs) - kGentleRangeMs) * kHurriedPerMs, errorMs);
     correctionTarget_ = std::clamp(drift_ + errorMs * kGentlePerMs + hurry, -kMaxCorrection, kMaxCorrection);
 
-    statBufferedMs_.store(static_cast<float>(windowSumFrames_ / windowElapsed_ * msPerFrame), std::memory_order_relaxed);
+    statBufferedMs_.store(static_cast<float>(1000 * windowSumFrames_ / windowElapsed_ / active_->rate), std::memory_order_relaxed);
     statPpm_.store(static_cast<float>(correctionTarget_ * 1e6), std::memory_order_relaxed);
 }
 
-/// `dipMs` is how far below its usual level the buffer went.
+/// `dipMs` is how far below its usual level the smallest reserve was.
 void AudioPipeline::observeJitter(double dipMs) {
     if (dipMs > jitterMs_) {
         jitterMs_ = std::min({dipMs, jitterMs_ + kMaxJitterRiseMs, kMaxMarginMs});
@@ -434,7 +493,10 @@ void AudioPipeline::observeJitter(double dipMs) {
     }
     if (dipMs > jitterMs_ * 0.7) calmSeconds_ = 0;  // Still in use.
     calmSeconds_ += kWindowSeconds;
-    if (calmSeconds_ > kJitterHoldSeconds) jitterMs_ = std::max(0.0, jitterMs_ - kJitterDecayPerWindow);
+    if (calmSeconds_ > holdSeconds_) {
+        jitterMs_ = std::max(0.0, jitterMs_ - kJitterDecayPerWindow);
+        forgetting_ = true;
+    }
 }
 
 void AudioPipeline::resample(double position, double s, float* out, int frames) {
