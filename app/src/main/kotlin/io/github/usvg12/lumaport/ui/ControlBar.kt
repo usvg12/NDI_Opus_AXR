@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -27,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.usvg12.lumaport.R
@@ -56,23 +59,27 @@ fun ControlBar(
     onSuggestion: () -> Unit = {},
 ) = Surface(modifier, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)) {
     fun toggle(panel: Panel) = onPanel(if (open == panel) null else panel)
-    FlowRow(
-        Modifier.fillMaxWidth().padding(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        itemVerticalAlignment = Alignment.CenterVertically,
-    ) {
-        NowShowing(state, Modifier.weight(1f).clickable(role = Role.Button) { toggle(Panel.Sources) })
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (state.suggestion != null) Action(R.drawable.ic_stereo, stringResource(R.string.suggest_3d), onSuggestion, emphasized = true)
-            Volume(state, interrupted, onReclaimSound, onChange)
-            Action(R.drawable.ic_sources, stringResource(R.string.sources), { toggle(Panel.Sources) }, selected = open == Panel.Sources)
-            Action(R.drawable.ic_tune, stringResource(R.string.adjust), { toggle(Panel.Adjust) }, selected = open == Panel.Adjust)
-            if (spatial) Action(R.drawable.ic_size, stringResource(R.string.place), { toggle(Panel.Place) }, selected = open == Panel.Place)
-            if (onToggleSpace != null) {
-                if (spatial) Action(R.drawable.ic_home_space, stringResource(R.string.home_space), onToggleSpace)
-                else Action(R.drawable.ic_full_space, stringResource(R.string.full_space), onToggleSpace)
+    BoxWithConstraints {
+        // Where the slider does not fit, the one among the sound settings has to do.
+        val roomy = maxWidth >= 520.dp
+        FlowRow(
+            Modifier.fillMaxWidth().padding(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            NowShowing(state, Modifier.weight(1f).widthIn(min = 160.dp).clickable(role = Role.Button) { toggle(Panel.Sources) })
+            FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
+                if (state.suggestion != null) Action(R.drawable.ic_stereo, stringResource(R.string.suggest_3d), onSuggestion, emphasized = true)
+                Volume(state, interrupted, onReclaimSound, onChange, slider = roomy)
+                Action(R.drawable.ic_sources, stringResource(R.string.sources), { toggle(Panel.Sources) }, selected = open == Panel.Sources)
+                Action(R.drawable.ic_tune, stringResource(R.string.adjust), { toggle(Panel.Adjust) }, selected = open == Panel.Adjust)
+                if (spatial) Action(R.drawable.ic_size, stringResource(R.string.place), { toggle(Panel.Place) }, selected = open == Panel.Place)
+                if (onToggleSpace != null) {
+                    if (spatial) Action(R.drawable.ic_home_space, stringResource(R.string.home_space), onToggleSpace)
+                    else Action(R.drawable.ic_full_space, stringResource(R.string.full_space), onToggleSpace)
+                }
+                Action(R.drawable.ic_close, stringResource(R.string.close), onClose)
             }
-            Action(R.drawable.ic_close, stringResource(R.string.close), onClose)
         }
     }
 }
@@ -114,6 +121,7 @@ private fun Volume(
     interrupted: Boolean,
     onReclaim: () -> Unit,
     onChange: ((SourceSettings) -> SourceSettings) -> Unit,
+    slider: Boolean,
 ) = Row(verticalAlignment = Alignment.CenterVertically) {
     val sound = state.settings.sound
     val silent = sound.muted || sound.volume == 0f || interrupted
@@ -129,7 +137,7 @@ private fun Volume(
         else onChange { it.copy(sound = it.sound.copy(muted = !silent, volume = if (it.sound.volume == 0f) 1f else it.sound.volume)) }
     }, tint = if (silent) Signal.Caution else MaterialTheme.colorScheme.onSurface)
     val description = stringResource(R.string.volume)
-    ValueSlider(
+    if (slider) ValueSlider(
         if (silent) 0f else sound.volume.coerceIn(0f, 1f),
         { volume -> onChange { it.copy(sound = it.sound.copy(volume = volume, muted = false)) } },
         Modifier.width(112.dp).semantics { contentDescription = description },
@@ -145,7 +153,7 @@ fun MessageCard(message: Message, modifier: Modifier = Modifier, action: Pair<St
 ) {
     if (message.busy) CircularProgressIndicator(Modifier.size(36.dp), strokeWidth = 3.dp)
     else Symbol(R.drawable.ic_warning, size = 36.dp, tint = MaterialTheme.colorScheme.primary)
-    Text(message.title, style = MaterialTheme.typography.titleLarge, color = Color.White)
-    if (message.detail.isNotEmpty()) Centered(message.detail, Modifier.width(460.dp))
+    Text(message.title, style = MaterialTheme.typography.titleLarge, color = Color.White, textAlign = TextAlign.Center)
+    if (message.detail.isNotEmpty()) Centered(message.detail, Modifier.widthIn(max = 460.dp))
     if (action != null) FilledTonalButton(action.second) { Text(action.first) }
 }

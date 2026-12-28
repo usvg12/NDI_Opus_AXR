@@ -5,6 +5,7 @@ import android.os.Looper
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.test.core.app.ApplicationProvider
 import io.github.usvg12.lumaport.core.Receiver
+import io.github.usvg12.lumaport.core.Report
 import io.github.usvg12.lumaport.core.Screen
 import org.junit.rules.ExternalResource
 import org.robolectric.Shadows.shadowOf
@@ -37,6 +38,9 @@ class AppRule(private val headset: Boolean = true, private val withNdi: Boolean 
 
     fun allow(permission: String) = shadowOf(app as Application).grantPermissions(permission)
 
+    /** What there is to know when something has gone wrong. */
+    fun describe() = Report.of(receiver).toString()
+
     override fun after() {
         screens.forEach { it.viewer.close() }
         receiver.engine.close()
@@ -47,12 +51,12 @@ class AppRule(private val headset: Boolean = true, private val withNdi: Boolean 
 }
 
 /** The engine works in real time, unlike the test's clock. */
-fun ComposeTestRule.until(what: String, seconds: Int = 20, condition: () -> Boolean) {
+fun ComposeTestRule.until(what: String, describe: () -> String = { "" }, seconds: Int = 20, condition: () -> Boolean) {
     val end = System.nanoTime() + seconds * 1_000_000_000L
     while (true) {
         waitForIdle()
         if (condition()) return
-        check(System.nanoTime() < end) { "Did not happen in time: $what" }
+        check(System.nanoTime() < end) { "Did not happen in time: $what\n${describe()}" }
         Thread.sleep(10)
     }
 }

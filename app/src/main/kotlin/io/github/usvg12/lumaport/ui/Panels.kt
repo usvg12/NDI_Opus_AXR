@@ -3,6 +3,7 @@ package io.github.usvg12.lumaport.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -38,7 +39,7 @@ private fun Sources(receiver: Receiver, ui: UiState, actions: Actions, spatial: 
     val scope = rememberCoroutineScope()
     SourcesPane(
         state = engine,
-        open = stage.screens.map { it.state.collectAsStateWithLifecycle().value.source.name }.toSet(),
+        open = stage.screens.map { key(it.id) { it.state.collectAsStateWithLifecycle().value.source.name } }.toSet(),
         onOpen = { source, onNewScreen ->
             receiver.stage.open(source, onNewScreen)
             ui.open(null)

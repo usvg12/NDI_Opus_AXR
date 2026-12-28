@@ -75,7 +75,7 @@ fun Action(
             .clip(MaterialTheme.shapes.medium)
             .background(if (selected) colors.primaryContainer else Color.Transparent)
             .clickable(role = Role.Button, onClick = onClick)
-            .widthIn(min = 68.dp)
+            .widthIn(min = 60.dp)
             .heightIn(min = TouchTarget)
             .padding(horizontal = 6.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -108,7 +108,7 @@ fun Pane(
         ) {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             actions()
-            if (onClose != null) IconAction(R.drawable.ic_close, stringResource(R.string.close), onClose)
+            if (onClose != null) IconAction(R.drawable.ic_close, stringResource(R.string.close_panel), onClose)
             else Spacer(Modifier.heightIn(min = TouchTarget))
         }
         below()

@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -23,7 +24,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.UiComposable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.AbstractComposeView
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -205,14 +208,35 @@ private fun Panel(
     corners: Float = 32f,
     content: @Composable @UiComposable () -> Unit,
 ) {
-    // The library takes a panel out of sight at once, but keeps its content going until the garbage collector finds
-    // it. Whatever is in there has to end now: it may be moving a camera.
-    var present by remember { mutableStateOf(true) }
-    DisposableEffect(Unit) { onDispose { present = false } }
+    val life = remember { PanelLife() }
+    DisposableEffect(life) { onDispose(life::end) }
     SpatialPanel(
         SubspaceModifier.at(spot).then(modifier).requiredSize(width.dp, height.dp, 0.dp),
         shape = SpatialRoundedCornerShape(CornerSize(corners.dp)),
-    ) { if (present) LumaPortTheme { content() } }
+    ) {
+        if (life.present) {
+            val view = LocalView.current
+            SideEffect { life.host = view.parent as? AbstractComposeView }
+            LumaPortTheme { content() }
+        }
+    }
+}
+
+/**
+ * Ends the content of a panel together with the panel.
+ *
+ * The library takes a panel out of sight at once, but keeps what is in it going until the garbage collector finds it.
+ * That is too late for a button that is moving a camera.
+ */
+private class PanelLife {
+    var present by mutableStateOf(true)
+        private set
+    var host: AbstractComposeView? = null
+
+    fun end() {
+        present = false  // A view that is laid out once more starts its content again.
+        host?.disposeComposition()
+    }
 }
 
 /** What is needed often is below the screen, and everything else opens to its right. */

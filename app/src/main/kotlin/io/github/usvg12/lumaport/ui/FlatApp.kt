@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -59,16 +60,19 @@ fun FlatApp(receiver: Receiver, ui: UiState, actions: Actions) {
         }
         return
     }
-    val picture = @Composable { modifier: Modifier -> FlatScreen(screen, receiver, ui, actions, modifier) }
-    val content = @Composable { modifier: Modifier ->
-        if (panel != null) PanelContent(panel, receiver, ui, actions, spatial = false, canClose = true, modifier)
-    }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
         val width = maxWidth
-        // The picture stays in view while something is being adjusted.
-        if (width > maxHeight) Row {
+        val panelWidth = min(460.dp, width * 0.55f)
+        // The picture stays in view while something is being adjusted. If it is small, that means without the bar.
+        val beside = width > maxHeight
+        val roomForBar = panel == null || (if (beside) width - panelWidth else width) >= 600.dp
+        val picture = @Composable { modifier: Modifier -> FlatScreen(screen, receiver, ui, actions, roomForBar, modifier) }
+        val content = @Composable { modifier: Modifier ->
+            if (panel != null) PanelContent(panel, receiver, ui, actions, spatial = false, canClose = true, modifier)
+        }
+        if (beside) Row {
             picture(Modifier.weight(1f).fillMaxHeight())
-            content(Modifier.widthIn(max = min(460.dp, width * 0.55f)))
+            content(Modifier.width(panelWidth))
         } else Column {
             picture(Modifier.weight(0.4f).fillMaxWidth())
             if (panel != null) content(Modifier.weight(0.6f))
@@ -77,7 +81,7 @@ fun FlatApp(receiver: Receiver, ui: UiState, actions: Actions) {
 }
 
 @Composable
-private fun FlatScreen(screen: Screen, receiver: Receiver, ui: UiState, actions: Actions, modifier: Modifier) {
+private fun FlatScreen(screen: Screen, receiver: Receiver, ui: UiState, actions: Actions, roomForBar: Boolean, modifier: Modifier) {
     val state by screen.state.collectAsStateWithLifecycle()
     val settings by receiver.store.settings.collectAsStateWithLifecycle()
     val interrupted by receiver.sound.interrupted.collectAsStateWithLifecycle()
@@ -92,7 +96,7 @@ private fun FlatScreen(screen: Screen, receiver: Receiver, ui: UiState, actions:
             VideoSurface(screen, Modifier.aspectRatio(state.aspectRatio).then(if (tally != null) Modifier.border(4.dp, tally) else Modifier))
         }
         messageFor(state)?.let { MessageCard(it) }
-        AnimatedVisibility(ui.controls, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(ui.controls && roomForBar, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
             ControlBar(
                 state, ui.panel, ui::open, screen::change, onClose = { receiver.stage.close(screen) },
                 Modifier.widthIn(max = 960.dp).padding(12.dp).then(with(ui) { Modifier.keepsControls() }),

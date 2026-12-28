@@ -1,11 +1,13 @@
 package io.github.usvg12.lumaport.ui
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -34,20 +36,17 @@ object Signal {
     val Preview = Color(0xFF1E9E4A)
 }
 
+private val Corners = Shapes(
+    extraSmall = RoundedCornerShape(8.dp), small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(24.dp), extraLarge = RoundedCornerShape(32.dp),
+)
+
+private val Type = Typography().run {
+    copy(titleLarge = titleLarge.copy(fontWeight = FontWeight.SemiBold), titleMedium = titleMedium.copy(fontWeight = FontWeight.SemiBold))
+}
+
 @Composable
-fun LumaPortTheme(content: @Composable () -> Unit) {
-    val type = Typography()
-    MaterialTheme(
-        colorScheme = Greys,
-        shapes = Shapes(
-            extraSmall = RoundedCornerShape(8.dp), small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(16.dp),
-            large = RoundedCornerShape(24.dp), extraLarge = RoundedCornerShape(32.dp),
-        ),
-        typography = type.copy(
-            headlineSmall = type.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
-            titleLarge = type.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-            titleMedium = type.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-        ),
-        content = content,
-    )
+fun LumaPortTheme(content: @Composable () -> Unit) = MaterialTheme(Greys, shapes = Corners, typography = Type) {
+    // Material only knows which text goes with its own colours, and assumes black elsewhere.
+    CompositionLocalProvider(LocalContentColor provides Greys.onSurface, content)
 }

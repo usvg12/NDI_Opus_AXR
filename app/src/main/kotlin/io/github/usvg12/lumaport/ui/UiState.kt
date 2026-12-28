@@ -1,5 +1,6 @@
 package io.github.usvg12.lumaport.ui
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -61,7 +62,7 @@ class UiState {
         recentered++
     }
 
-    /** Starts counting anew whenever the user does something. */
+    /** Starts counting anew whenever the user does something. A tap that misses the buttons does nothing else. */
     fun Modifier.keepsControls() = pointerInput(Unit) {
         awaitPointerEventScope {
             while (true) {
@@ -69,7 +70,7 @@ class UiState {
                 touches++
             }
         }
-    }
+    }.pointerInput(Unit) { detectTapGestures {} }
 
     /** Takes the controls away when they have not been used for a while, so that nothing distracts from the picture. */
     @Composable
