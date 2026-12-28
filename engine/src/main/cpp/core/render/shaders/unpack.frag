@@ -98,7 +98,7 @@ void main() {
     float alpha = 1.0;
     if (kLayout == kRgba) {
         vec4 texel = vec4(texelFetch(plane0, at, 0)) * kUnit;
-        samples = params.picture.w == 1 ? texel.bgr : texel.rgb;
+        samples = (params.picture.w & kSwapRedAndBlue) != 0 ? texel.bgr : texel.rgb;
         if (kAlpha == kAlphaTexel) alpha = texel.a;
     } else {
         float luma;

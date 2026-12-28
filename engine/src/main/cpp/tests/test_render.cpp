@@ -360,6 +360,27 @@ TEST(alpha_comes_out_straight) {
     }
 }
 
+TEST(on_black_equals_blending_over_black) {
+    NoValidationErrors guard;
+    GpuHarness& h = GpuHarness::get();
+    TestFrame f = TestFrame::make(PixelFormat::PA16, 64, 4, 16);
+    for (int y = 0; y < 4; ++y) for (int x = 0; x < 64; ++x) {
+        f.setYcc(x, y, 150 * 256, 100 * 256, 160 * 256);
+        f.setAlpha(x, y, 65535 * x / 63);
+    }
+    PictureSettings s = plain();
+    for (const auto& [w, hgt] : {std::pair{64, 4}, {128, 8}}) {
+        s.opaque = false;
+        const Readback open = h.show(f.frame, {w, hgt, VK_FORMAT_R8G8B8A8_UNORM}, s);
+        s.opaque = true;
+        const Readback flat = h.draw({w, hgt, VK_FORMAT_R8G8B8A8_UNORM}, s);
+        for (int x = 0; x < w; ++x) {
+            CHECK_NEAR(flat.at(x, 1)[3], 1, 0);
+            for (std::size_t c = 0; c < 3; ++c) CHECK_NEAR(flat.at(x, 1)[c], open.at(x, 1)[c] * open.at(x, 1)[3], 1.5 / 255);
+        }
+    }
+}
+
 TEST(keying_removes_the_screen_and_its_spill) {
     NoValidationErrors guard;
     GpuHarness& h = GpuHarness::get();
@@ -411,6 +432,38 @@ TEST(eyes_never_bleed_into_each_other) {
                         return Pixel{e[0], e[1], e[2], 1};
                     });
                     if (!CHECK_NEAR(worst, 0, 2 * kTenBit)) std::printf("    layout %d swap %d size %dx%d\n", static_cast<int>(layout), swap, w, hgt);
+                }
+            }
+        }
+    }
+}
+
+TEST(a_single_eye_fills_the_target) {
+    NoValidationErrors guard;
+    GpuHarness& h = GpuHarness::get();
+    for (StereoLayout layout : {StereoLayout::Mono, StereoLayout::SideBySide, StereoLayout::TopBottom}) {
+        const bool sbs = layout == StereoLayout::SideBySide, tb = layout == StereoLayout::TopBottom;
+        // A ramp within each eye proves the scale, its level the choice of eye.
+        TestFrame f = TestFrame::make(PixelFormat::P216, 128, 64);
+        const int eyeW = sbs ? 64 : 128, eyeH = tb ? 32 : 64;
+        for (int y = 0; y < 64; ++y) for (int x = 0; x < 128; ++x) {
+            const bool second = (sbs && x >= 64) || (tb && y >= 32);
+            const double level = (second ? 0.5 : 0.0) + 0.2 * (x % eyeW + 0.5) / eyeW + 0.2 * (y % eyeH + 0.5) / eyeH;
+            f.setYcc(x, y, static_cast<int>(256 * (16 + 219 * level)), 32768, 32768);
+        }
+        for (bool swap : {false, true}) {
+            PictureSettings s = plain();
+            s.layout = layout;
+            s.swapEyes = swap;
+            s.singleEye = true;
+            for (const auto& [w, hgt] : {std::pair{eyeW, eyeH}, {200, 100}, {eyeW, 90}, {190, eyeH}}) {
+                const Readback r = h.show(f.frame, {w, hgt}, s);
+                const double base = swap && layout != StereoLayout::Mono ? 0.5 : 0.0;
+                for (const auto& [u, v] : {std::pair{0.25, 0.25}, {0.75, 0.25}, {0.5, 0.5}, {0.25, 0.75}, {0.75, 0.75}}) {
+                    const int x = static_cast<int>(u * w), y = static_cast<int>(v * hgt);
+                    if (!CHECK_NEAR(r.at(x, y)[1], base + 0.2 * (x + 0.5) / w + 0.2 * (y + 0.5) / hgt, 0.004)) {
+                        std::printf("    layout %d swap %d size %dx%d at %d,%d\n", static_cast<int>(layout), swap, w, hgt, x, y);
+                    }
                 }
             }
         }

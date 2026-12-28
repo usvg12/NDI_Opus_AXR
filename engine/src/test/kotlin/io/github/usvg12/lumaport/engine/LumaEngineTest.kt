@@ -115,7 +115,7 @@ class LumaEngineTest {
             viewer.setPicture(
                 PictureSettings(
                     ColorMatrix.Bt2020, fullRange = true, brightness = 0.125f, contrast = 1.25f, saturation = 1.5f, gamma = 2.5f, sharpness = 0.25f,
-                    deinterlace = false, allowHdr = false, hdrPeakNits = 600f, layout = StereoLayout.TopBottom, swapEyes = true,
+                    deinterlace = false, allowHdr = false, hdrPeakNits = 600f, layout = StereoLayout.TopBottom, swapEyes = false, flatDisplay = true,
                 ),
             )
             viewer.setCutout(CutoutSettings(useAlpha = false, key = true, 0.125f, 0.25f, 0.375f, similarity = 0.5f, smoothness = 0.625f, spill = 0.75f))
@@ -125,8 +125,8 @@ class LumaEngineTest {
                     """
                     {"playback":{"precision":2,"preview":true,"audio":false,"smooth":true,"audioDelayMs":42,"tallyProgram":true,"tallyPreview":false},
                      "picture":{"matrix":"BT.2020","fullRange":true,"brightness":0.125,"contrast":1.25,"saturation":1.5,"gamma":2.5,"sharpness":0.25,
-                        "deinterlace":false,"allowHdr":false,"hdrPeakNits":600,"layout":"topBottom","swapEyes":true},
-                     "cutout":{"useAlpha":false,"key":true,"color":[0.125,0.25,0.375],"similarity":0.5,"smoothness":0.625,"spill":0.75},
+                        "deinterlace":false,"allowHdr":false,"hdrPeakNits":600,"layout":"topBottom","swapEyes":false,"singleEye":true},
+                     "cutout":{"useAlpha":false,"opaque":true,"key":true,"color":[0.125,0.25,0.375],"similarity":0.5,"smoothness":0.625,"spill":0.75},
                      "sound":{"volume":0.5,"muted":true,"channelMode":1,"firstChannel":6,"reference":3}}
                     """,
                 ),

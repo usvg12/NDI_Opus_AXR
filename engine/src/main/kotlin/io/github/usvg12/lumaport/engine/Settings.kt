@@ -59,6 +59,8 @@ data class PictureSettings(
     val hdrPeakNits: Float = 1000f,
     val layout: StereoLayout = StereoLayout.Mono,
     val swapEyes: Boolean = false,
+    /** Show only one eye, and black where the picture is transparent: there is nothing behind an ordinary display. */
+    val flatDisplay: Boolean = false,
 )
 
 /** What makes parts of the picture transparent. */

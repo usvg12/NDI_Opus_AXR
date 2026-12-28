@@ -55,6 +55,7 @@ ColorPlan planColor(const VideoFormat& format, const ColorDescription& described
     if (format.hasAlpha() && s.useAlpha) plan.alpha = rgb ? UnpackAlpha::Texel : UnpackAlpha::Plane;
     plan.key = s.key && !rgb;
     PassParams& p = plan.params;
+    if (s.opaque) p.picture[3] |= kOnBlack;
 
     // Samples to RGB, with the viewer's adjustments folded into the same matrix so that they cost nothing and
     // lose no precision.
@@ -69,7 +70,7 @@ ColorPlan planColor(const VideoFormat& format, const ColorDescription& described
             for (std::size_t j = 0; j < 3; ++j) row[j] = contrast * ((1 - saturation) * luma[j] + (i == j ? saturation : 0));
             storeRow(p.toRgb[i], row, brightness);
         }
-        p.picture[3] = format.pixel == PixelFormat::BGRA || format.pixel == PixelFormat::BGRX;
+        if (format.pixel == PixelFormat::BGRA || format.pixel == PixelFormat::BGRX) p.picture[3] |= kSwapRedAndBlue;
     } else {
         LimitedRange range = limitedRange(bits);
         if (s.fullRange) {

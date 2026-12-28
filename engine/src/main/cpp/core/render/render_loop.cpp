@@ -52,10 +52,16 @@ void RenderLoop::setWindow(std::shared_ptr<PresentationWindow> window) {
 }
 
 void RenderLoop::setOptions(const RenderOptions& options) {
+    changeOptions([&](RenderOptions& o) { o = options; });
+}
+
+void RenderLoop::changeOptions(const std::function<void(RenderOptions&)>& change) {
     {
         std::lock_guard lock(mutex_);
-        if (options == options_) return;
-        options_ = options;
+        RenderOptions changed = options_;
+        change(changed);
+        if (changed == options_) return;
+        options_ = changed;
         dirty_ = true;
     }
     wake_.notify_all();
@@ -273,8 +279,9 @@ void RenderLoop::step() {
     if (renderer_->hasPicture()) {
         const VideoFormat& format = renderer_->format();
         const auto [columns, rows] = VideoRenderer::eyeGrid(format, options.picture.layout);
-        const EyeSize eye = sizer_.update({format.width / columns, format.pictureHeight() / rows}, view, columns, rows, nowNs());
-        size = {eye.width * columns, eye.height * rows};
+        const int across = options.picture.singleEye ? 1 : columns, down = options.picture.singleEye ? 1 : rows;
+        const EyeSize eye = sizer_.update({format.width / columns, format.pictureHeight() / rows}, view, across, down, nowNs());
+        size = {eye.width * across, eye.height * down};
         const auto rate = static_cast<float>(newest_.rate.hz() * (format.isField() ? 2 : 1));
         if (rate > 0 && rate != hintedRate_) {
             hintedRate_ = rate;
@@ -302,7 +309,7 @@ SurfaceTarget::Wish RenderLoop::wishFor(const RenderOptions& options, EyeSize si
     SurfaceTarget::Wish wish;
     wish.extent = {static_cast<uint32_t>(size.width), static_cast<uint32_t>(size.height)};
     const ColorDescription color = effectiveColor(renderer_->color(), options.picture);
-    wish.alpha = (renderer_->format().hasAlpha() && options.picture.useAlpha) || options.picture.key;
+    wish.alpha = !options.picture.opaque && ((renderer_->format().hasAlpha() && options.picture.useAlpha) || options.picture.key);
     wish.primaries = color.primaries;
     wish.transfer = options.allowHdr ? color.transfer : Transfer::Sdr;
     wish.peakNits = options.picture.hdrPeakNits;

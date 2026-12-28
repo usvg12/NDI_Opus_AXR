@@ -224,36 +224,38 @@ void setPlayback(JNIEnv* env, jclass, jlong handle, jint precision, jboolean pre
 
 void setPicture(JNIEnv* env, jclass, jlong handle, jint matrix, jboolean fullRange, jfloat brightness, jfloat contrast,
                 jfloat saturation, jfloat gamma, jfloat sharpness, jboolean deinterlace, jboolean allowHdr, jfloat hdrPeakNits,
-                jint layout, jboolean swapEyes) {
+                jint layout, jboolean swapEyes, jboolean flatDisplay) {
     withViewer(env, handle, [&](Viewer& v) {
-        RenderOptions o = v.renderer().options();
-        o.picture.matrix = matrix < 0 ? std::nullopt : std::optional(static_cast<Matrix>(matrix));
-        o.picture.fullRange = fullRange;
-        o.picture.brightness = brightness;
-        o.picture.contrast = contrast;
-        o.picture.saturation = saturation;
-        o.picture.gamma = gamma;
-        o.picture.sharpness = sharpness;
-        o.picture.deinterlace = deinterlace;
-        o.allowHdr = allowHdr;
-        o.picture.hdrPeakNits = hdrPeakNits;
-        o.picture.layout = static_cast<StereoLayout>(layout);
-        o.picture.swapEyes = swapEyes;
-        v.renderer().setOptions(o);
+        v.renderer().changeOptions([&](RenderOptions& o) {
+            o.picture.matrix = matrix < 0 ? std::nullopt : std::optional(static_cast<Matrix>(matrix));
+            o.picture.fullRange = fullRange;
+            o.picture.brightness = brightness;
+            o.picture.contrast = contrast;
+            o.picture.saturation = saturation;
+            o.picture.gamma = gamma;
+            o.picture.sharpness = sharpness;
+            o.picture.deinterlace = deinterlace;
+            o.allowHdr = allowHdr;
+            o.picture.hdrPeakNits = hdrPeakNits;
+            o.picture.layout = static_cast<StereoLayout>(layout);
+            o.picture.swapEyes = swapEyes;
+            o.picture.singleEye = flatDisplay;
+            o.picture.opaque = flatDisplay;
+        });
     });
 }
 
 void setCutout(JNIEnv* env, jclass, jlong handle, jboolean useAlpha, jboolean key, jfloat red, jfloat green, jfloat blue,
                jfloat similarity, jfloat smoothness, jfloat spill) {
     withViewer(env, handle, [&](Viewer& v) {
-        RenderOptions o = v.renderer().options();
-        o.picture.useAlpha = useAlpha;
-        o.picture.key = key;
-        o.picture.keyColor = {red, green, blue};
-        o.picture.keySimilarity = similarity;
-        o.picture.keySmoothness = smoothness;
-        o.picture.keySpill = spill;
-        v.renderer().setOptions(o);
+        v.renderer().changeOptions([&](RenderOptions& o) {
+            o.picture.useAlpha = useAlpha;
+            o.picture.key = key;
+            o.picture.keyColor = {red, green, blue};
+            o.picture.keySimilarity = similarity;
+            o.picture.keySmoothness = smoothness;
+            o.picture.keySpill = spill;
+        });
     });
 }
 
@@ -322,7 +324,7 @@ const JNINativeMethod kMethods[] = {
     LP_METHOD(setActive, "(JZ)V"),
     LP_METHOD(retry, "(J)V"),
     LP_METHOD(setPlayback, "(JIZZZDZZ)V"),
-    LP_METHOD(setPicture, "(JIZFFFFFZZFIZ)V"),
+    LP_METHOD(setPicture, "(JIZFFFFFZZFIZZ)V"),
     LP_METHOD(setCutout, "(JZZFFFFFF)V"),
     LP_METHOD(setSound, "(JFZIII)V"),
     LP_METHOD(setDirectAudio, "(JZ)V"),

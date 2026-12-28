@@ -35,6 +35,9 @@ struct PictureSettings {
 
     StereoLayout layout = StereoLayout::Mono;
     bool swapEyes = false;
+    // For ordinary displays, which cannot tell the eyes apart and have nothing behind the picture.
+    bool singleEye = false;  ///< Leave out the second eye.
+    bool opaque = false;     ///< Show black where the picture is transparent.
     bool deinterlace = true;
     bool dither = true;
 
@@ -45,6 +48,10 @@ struct PictureSettings {
 enum class UnpackLayout : int32_t { Packed422 = 0, SemiPlanar422 = 1, SemiPlanar420 = 2, Planar420 = 3, Rgba = 4 };
 enum class UnpackAlpha : int32_t { Opaque = 0, Plane = 1, Texel = 2 };
 enum class ToneMode : int32_t { None = 0, Gamma = 1, Gamut = 2, HlgToPq = 3, PqToSdr = 4, HlgToSdr = 5 };
+
+// Flags in PassParams::picture[3]; the same as in params.glsl.
+constexpr int32_t kSwapRedAndBlue = 1;
+constexpr int32_t kOnBlack = 2;
 
 /// Matches `Params` in params.glsl.
 struct PassParams {

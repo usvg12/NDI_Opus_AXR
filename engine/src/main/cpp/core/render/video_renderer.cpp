@@ -265,13 +265,15 @@ void VideoRenderer::record(VkCommandBuffer cmd, const Target& target, const Pict
     params.dither[1] = static_cast<float>(drawCounter_ % 61) * 5.588238f;
     params.dither[2] = static_cast<float>(drawCounter_ % 53) * 7.310313f;
 
-    // Half floats where the extra precision or range means something; ten bits otherwise, at half the bandwidth.
-    const int outWidth = static_cast<int>(target.extent.width), outHeight = static_cast<int>(target.extent.height);
+    // A single eye is the same picture, drawn on a target that ends where that eye does.
+    const int outWidth = static_cast<int>(target.extent.width) * (settings.singleEye ? columns : 1);
+    const int outHeight = static_cast<int>(target.extent.height) * (settings.singleEye ? rows : 1);
     const bool scaleX = outWidth != width, scaleY = outHeight != pictureHeight;
     const bool shrinking = outWidth < width || outHeight < pictureHeight;
     // Averaging several source pixels into one is only right in linear light. Enlarging looks better without:
     // it keeps ringing even between dark and bright edges. HDR signals are perceptual by design: leave them.
     const bool linear = shrinking && !plan.hasAlpha() && !isHdr(target.encoding);
+    // Half floats where the extra precision or range means something; ten bits otherwise, at half the bandwidth.
     const VkFormat working = plan.hasAlpha() || plan.sixteenBit ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_A2B10G10R10_UNORM_PACK32;
     constexpr VkImageUsageFlags kWorkingUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
     const VkExtent2D sourceExtent{static_cast<uint32_t>(width), static_cast<uint32_t>(height)};

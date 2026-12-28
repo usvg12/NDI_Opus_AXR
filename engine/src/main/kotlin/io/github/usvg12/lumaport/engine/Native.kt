@@ -36,7 +36,7 @@ internal object Native {
     )
     @JvmStatic external fun setPicture(
         viewer: Long, matrix: Int, fullRange: Boolean, brightness: Float, contrast: Float, saturation: Float, gamma: Float,
-        sharpness: Float, deinterlace: Boolean, allowHdr: Boolean, hdrPeakNits: Float, layout: Int, swapEyes: Boolean,
+        sharpness: Float, deinterlace: Boolean, allowHdr: Boolean, hdrPeakNits: Float, layout: Int, swapEyes: Boolean, flatDisplay: Boolean,
     )
     @JvmStatic external fun setCutout(
         viewer: Long, useAlpha: Boolean, key: Boolean, red: Float, green: Float, blue: Float, similarity: Float,

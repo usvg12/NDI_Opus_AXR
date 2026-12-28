@@ -258,6 +258,9 @@ TEST(loop_redraws_when_settings_change) {
     options.picture.layout = StereoLayout::SideBySide;
     f.loop->setOptions(options);
     CHECK(eventually([&] { return f.loop->stats().width >= 1000; }));  // Each eye now needs that many.
+    options.picture.singleEye = true;
+    f.loop->setOptions(options);
+    CHECK(eventually([&] { return f.loop->stats().width == 640; }));
     CHECK_EQ(f.shownCount(), 1u);          // Redrawing is not a new frame.
     f.loop->clear();
     CHECK(eventually([&] { return f.loop->stats().width == 0; }));

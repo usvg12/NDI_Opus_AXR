@@ -109,7 +109,7 @@ class Viewer internal constructor(private val engine: LumaEngine, private val ha
     fun setPicture(s: PictureSettings) = Native.setPicture(
         handle, matrix = s.matrix?.ordinal ?: -1, fullRange = s.fullRange, brightness = s.brightness, contrast = s.contrast,
         saturation = s.saturation, gamma = s.gamma, sharpness = s.sharpness, deinterlace = s.deinterlace, allowHdr = s.allowHdr,
-        hdrPeakNits = s.hdrPeakNits, layout = s.layout.ordinal, swapEyes = s.swapEyes,
+        hdrPeakNits = s.hdrPeakNits, layout = s.layout.ordinal, swapEyes = s.swapEyes, flatDisplay = s.flatDisplay,
     )
 
     fun setCutout(s: CutoutSettings) = Native.setCutout(

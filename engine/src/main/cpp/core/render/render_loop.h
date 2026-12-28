@@ -75,6 +75,8 @@ public:
     /// and may be destroyed.
     void setWindow(std::shared_ptr<PresentationWindow> window);
     void setOptions(const RenderOptions& options);
+    /// Changes some of them in one step, so that two threads changing different ones do not undo each other.
+    void changeOptions(const std::function<void(RenderOptions&)>& change);
     RenderOptions options() const;
     /// How many display pixels one eye's picture covers; empty if not known.
     void setViewSize(EyeSize view);

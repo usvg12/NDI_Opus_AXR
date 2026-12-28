@@ -104,9 +104,10 @@ std::string Viewer::settingsJson() const {
     json.field("brightness", number(p.brightness)).field("contrast", number(p.contrast)).field("saturation", number(p.saturation));
     json.field("gamma", number(p.gamma)).field("sharpness", number(p.sharpness)).field("deinterlace", p.deinterlace);
     json.field("allowHdr", render.allowHdr).field("hdrPeakNits", number(p.hdrPeakNits));
-    json.field("layout", toString(p.layout)).field("swapEyes", p.swapEyes).endObject();
+    json.field("layout", toString(p.layout)).field("swapEyes", p.swapEyes);
+    json.field("singleEye", p.singleEye).endObject();
     json.key("cutout").beginObject();
-    json.field("useAlpha", p.useAlpha).field("key", p.key);
+    json.field("useAlpha", p.useAlpha).field("opaque", p.opaque).field("key", p.key);
     json.key("color").beginArray().value(number(p.keyColor[0])).value(number(p.keyColor[1])).value(number(p.keyColor[2])).endArray();
     json.field("similarity", number(p.keySimilarity)).field("smoothness", number(p.keySmoothness)).field("spill", number(p.keySpill)).endObject();
     json.key("sound").beginObject();

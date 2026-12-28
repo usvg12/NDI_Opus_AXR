@@ -5,6 +5,7 @@ float gradientNoise(vec2 at) { return fract(52.9829189 * fract(dot(at, vec2(0.06
 
 // `c` has premultiplied alpha; SceneCore blends surfaces with straight alpha.
 vec4 finish(vec4 c, vec2 at) {
+    if ((params.picture.w & kOnBlack) != 0) c.a = 1.0;
     if (c.a <= 0.0) return vec4(0.0);
     c.rgb = clamp(c.rgb / min(c.a, 1.0), 0.0, 1.0);
     vec3 threshold = vec3(0.5);
