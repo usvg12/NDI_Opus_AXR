@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <random>
@@ -247,9 +248,9 @@ struct Picture {
     VideoFrame frame;
 };
 
-/// A UYVY frame drawn from a function of position within each eye.
+/// A UYVY frame drawn from a function of position within each eye, and of the eye.
 template <class Shade>
-Picture makePicture(int width, int height, StereoLayout layout, int disparity, Shade shade) {
+Picture makePair(int width, int height, StereoLayout layout, Shade shade) {
     Picture p;
     p.pixels.assign(static_cast<std::size_t>(width * height * 2), 128);
     const int eyeW = layout == StereoLayout::SideBySide ? width / 2 : width;
@@ -257,14 +258,33 @@ Picture makePicture(int width, int height, StereoLayout layout, int disparity, S
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
             const int eye = (x >= eyeW || y >= eyeH) ? 1 : 0;
-            const double u = static_cast<double>(x % eyeW + (eye ? disparity : 0)) / eyeW;
-            const double v = static_cast<double>(y % eyeH) / eyeH;
-            p.pixels[static_cast<std::size_t>((y * width + x) * 2 + 1)] = static_cast<uint8_t>(shade(u, v));
+            const double luma = shade(static_cast<double>(x % eyeW) / eyeW, static_cast<double>(y % eyeH) / eyeH, eye);
+            p.pixels[static_cast<std::size_t>((y * width + x) * 2 + 1)] = static_cast<uint8_t>(std::clamp(luma, 0.0, 255.0));
         }
     }
     p.frame.format = {PixelFormat::UYVY, width, height, width * 2, FieldMode::Progressive};
     p.frame.data = p.pixels.data();
     return p;
+}
+
+/// The same with everything at one depth. `disparity` is in pixels.
+template <class Shade>
+Picture makePicture(int width, int height, StereoLayout layout, int disparity, Shade shade) {
+    const double shift = static_cast<double>(disparity) / (layout == StereoLayout::SideBySide ? width / 2 : width);
+    return makePair(width, height, layout, [&](double u, double v, int eye) { return shade(u + eye * shift, v); });
+}
+
+/// What the detector says after looking at the picture for a few seconds.
+StereoLayout detected(const Picture& p, StereoDetector& d) {
+    const LumaThumbnail t = makeThumbnail(p.frame);
+    for (int i = 0; i < 20; ++i) d.addFrame(t, p.frame.format.width, p.frame.format.height);
+    return d.guess().layout;
+}
+
+StereoLayout detected(const Picture& p) {
+    StereoDetector d;
+    d.reset("CAMERA (Main)");
+    return detected(p, d);
 }
 
 double scenery(double u, double v) {
@@ -291,14 +311,52 @@ TEST(stereo_is_found_in_the_picture) {
     }
 }
 
-TEST(ordinary_pictures_are_not_called_stereo) {
-    const auto check = [](const Picture& p) {
-        const LumaThumbnail t = makeThumbnail(p.frame);
-        StereoDetector d;
-        d.reset("CAMERA (Main)");
-        for (int i = 0; i < 40; ++i) d.addFrame(t, p.frame.format.width, p.frame.format.height);
-        CHECK_EQ(d.guess().layout, StereoLayout::Mono);
+TEST(stereo_is_found_in_scenes_with_depth) {
+    // Textured cards in front of a background, every one at a depth of its own: no single shift fits them all.
+    struct Card {
+        double x, y, width, height, depth, tone;
     };
+    std::mt19937 rng(1);
+    std::uniform_real_distribution<double> any(0, 1);
+    for (int scene = 0; scene < 6; ++scene) {
+        std::vector<Card> cards;
+        for (int i = 1; i <= 9; ++i) cards.push_back({any(rng), any(rng), 0.05 + 0.25 * any(rng), 0.08 + 0.4 * any(rng), i / 9.0, 30 + 190 * any(rng)});
+        const auto texture = [](double x, double y, double seed) {
+            return 14 * std::sin((40 + seed) * x + 3 * y) + 12 * std::sin((50 + seed / 2) * y + 6 * x) + 8 * std::sin(25 * x + 31 * y + seed);
+        };
+        const auto draw = [&](double u, double v, int eye) {
+            const auto shifted = [&](double depth) { return u + eye * 0.04 * (depth - 0.5); };
+            double luma = 110 + 50 * std::sin(3 * shifted(0) + 1) * std::cos(2 * v) + texture(shifted(0), v, 5);
+            for (const Card& c : cards) {
+                const double x = shifted(c.depth);
+                if (std::fabs(x - c.x) < c.width / 2 && std::fabs(v - c.y) < c.height / 2) luma = c.tone + texture(x, v, c.tone);
+            }
+            return luma * (eye ? 0.95 : 1);  // No two cameras are exactly alike.
+        };
+        for (StereoLayout layout : {StereoLayout::SideBySide, StereoLayout::TopBottom}) {
+            CHECK_EQ(detected(makePair(1920, 1080, layout, draw)), layout);
+        }
+        CHECK_EQ(detected(makePair(1920, 1080, StereoLayout::Mono, draw)), StereoLayout::Mono);
+    }
+    // Clean graphics, hardly in front of the screen.
+    CHECK_EQ(detected(makePair(1920, 1080, StereoLayout::SideBySide, [](double u, double v, int eye) {
+        const double r = std::hypot((u + eye * 0.005 - 0.45) * 16 / 9, v - 0.4);
+        return r < 0.1 ? 200 - 300 * r : 16;
+    })), StereoLayout::SideBySide);
+}
+
+TEST(stereo_survives_pictures_that_cannot_tell) {
+    StereoDetector d;
+    d.reset("CAMERA (Main)");
+    CHECK_EQ(detected(makePicture(1920, 1080, StereoLayout::SideBySide, 24, scenery), d), StereoLayout::SideBySide);
+    CHECK_EQ(detected(makePicture(1920, 1080, StereoLayout::Mono, 0, [](double, double) { return 16.0; }), d), StereoLayout::SideBySide);
+    // The same caption for both eyes.
+    CHECK_EQ(detected(makePicture(1920, 1080, StereoLayout::SideBySide, 0, scenery), d), StereoLayout::SideBySide);
+    CHECK_EQ(detected(makePicture(1920, 1080, StereoLayout::Mono, 0, scenery), d), StereoLayout::Mono);
+}
+
+TEST(ordinary_pictures_are_not_called_stereo) {
+    const auto check = [](const Picture& p) { CHECK_EQ(detected(p), StereoLayout::Mono); };
     check(makePicture(1920, 1080, StereoLayout::Mono, 0, scenery));
     check(makePicture(1920, 1080, StereoLayout::Mono, 0, [](double, double) { return 90.0; }));
     check(makePicture(1920, 1080, StereoLayout::Mono, 0, [](double u, double v) { return 60 + 100 * u + 40 * v; }));
@@ -313,13 +371,41 @@ TEST(ordinary_pictures_are_not_called_stereo) {
     check(p);
 }
 
+TEST(test_charts_are_not_called_stereo) {
+    // What sources send when they have nothing to send. The halves of all of these have the same outlines.
+    const auto check = [](const char* name, auto shade) {
+        const StereoLayout layout = detected(makePicture(1920, 1080, StereoLayout::Mono, 0, shade));
+        if (layout != StereoLayout::Mono) std::printf("    %s: %s\n", name, toString(layout));
+        CHECK_EQ(layout, StereoLayout::Mono);
+    };
+    static constexpr int kBars[] = {235, 219, 188, 173, 78, 63, 32, 16};
+    const auto bar = [](double u) { return static_cast<double>(kBars[static_cast<int>(u * 8)]); };
+    const auto ramp = [](double x) { return 16 + 219 * x; };
+    const auto line = [](double x, int n) { return std::fmod(x * n + 0.05, 1.0) < 0.1; };
+    check("bars", [&](double u, double) { return bar(u); });
+    check("bars with a caption", [&](double u, double v) { return v < 0.7 ? bar(u) : scenery(u, v); });
+    check("bars across", [&](double, double v) { return bar(v); });
+    check("ramp", [&](double u, double) { return ramp(u); });
+    check("ramp down", [&](double, double v) { return ramp(v); });
+    check("crosshatch", [&](double u, double v) { return line(u, 16) || line(v, 9) ? 235.0 : 16.0; });
+    check("crosshatch, other spacing", [&](double u, double v) { return line(u, 16) || line(v, 8) ? 235.0 : 16.0; });
+    check("vertical lines", [&](double u, double) { return line(u, 16) ? 235.0 : 16.0; });
+    check("checkerboard", [&](double u, double v) { return (static_cast<int>(u * 16) + static_cast<int>(v * 9)) % 2 ? 235.0 : 16.0; });
+    check("crosshatch and circle", [&](double u, double v) {
+        const double r = std::hypot((u - 0.5) * 16 / 9, v - 0.5);
+        return r > 0.43 && r < 0.45 ? 235.0 : line(u, 16) || line(v, 9) ? 180.0 : 60.0;
+    });
+    check("horizon", [&](double u, double v) { return (v < 0.4 ? 190 : 70) + 6 * std::sin(400 * u * v + 90 * v); });
+    check("flag", [&](double, double v) { return v < 1.0 / 3 ? 20.0 : v < 2.0 / 3 ? 90.0 : 200.0; });
+}
+
 TEST(built_in_stereo_pattern_is_recognised) {
     std::vector<uint8_t> pixels(testPatternBytes(TestPattern::Stereo));
     drawTestPattern(TestPattern::Stereo, 10, pixels.data());
     VideoFrame f;
     f.format = testPatternFormat(TestPattern::Stereo);
     f.data = pixels.data();
-    CHECK(halvesSimilarity(makeThumbnail(f), StereoLayout::SideBySide) > 0.72f);
+    CHECK(halvesLikeness(makeThumbnail(f), StereoLayout::SideBySide) > 0.72f);
 }
 
 TEST(source_names_are_read_as_whole_words) {

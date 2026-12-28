@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 #include "core/video/video_frame.h"
@@ -38,9 +39,15 @@ LumaThumbnail makeThumbnail(const VideoFrame& frame);
 ContentGuess guessFromName(std::string_view sourceName);
 
 /// How alike the two halves of the picture are: about 1 for a stereo pair, about 0 for ordinary pictures.
+///
 /// Compares edges rather than brightness, because two halves of one landscape are equally bright but do not
-/// have the same outlines. Returns 0 when there is too little detail to tell.
-float halvesSimilarity(const LumaThumbnail& thumbnail, StereoLayout layout);
+/// have the same outlines. Of these only the ones that a shift from one half to the other would displace: a
+/// horizon is the same on the left and on the right in any picture. Every part of the picture may have a
+/// disparity of its own, as it does in a scene with depth.
+///
+/// Returns nullopt for a picture that cannot tell. That is one with too little detail, one whose halves are
+/// identical, which two cameras never deliver but test charts do, and a pattern that repeats itself anyway.
+std::optional<float> halvesLikeness(const LumaThumbnail& thumbnail, StereoLayout layout);
 
 /// Combines the name with evidence from the picture. The picture must agree with itself for about a second
 /// before the guess changes, in either direction.
