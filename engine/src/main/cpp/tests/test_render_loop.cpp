@@ -354,6 +354,37 @@ TEST(loop_lets_go_of_a_window_before_returning) {
     CHECK_EQ(f.framesHeld.load(), 0);
 }
 
+TEST(loop_does_not_mind_others_coming_and_going) {
+    NoValidationErrors guard;
+    std::atomic<bool> stop{false};
+    const auto keepSending = [&stop](Fixture& f, int width) {
+        return std::thread([&f, &stop, width] {
+            while (!stop) {
+                f.loop->submit(f.frame(width, width * 9 / 16));
+                std::this_thread::sleep_for(1ms);
+            }
+        });
+    };
+    Fixture lasting;
+    lasting.loop->setWindow(std::make_shared<FakeWindow>());
+    std::thread sender = keepSending(lasting, 640);
+    REQUIRE(lasting.waitForShown(1));
+    for (int i = 0; i < 12; ++i) {
+        Fixture brief;
+        brief.loop->setWindow(std::make_shared<FakeWindow>());
+        for (int k = 0; k <= i % 4; ++k) brief.loop->submit(brief.frame(960, 540));
+        if (i % 3) CHECK(brief.waitForShown(1));
+        const std::size_t before = lasting.shownCount();
+        brief.loop.reset();  // With its device, in the middle of what the other one is drawing.
+        CHECK(lasting.waitForShown(before + 3));
+        CHECK_EQ(brief.framesHeld.load(), 0);
+    }
+    stop = true;
+    sender.join();
+    CHECK_EQ(lasting.loop->stats().recoveries, 0);
+    CHECK_EQ(lasting.gpusCreated.load(), 1);
+}
+
 TEST(loop_survives_any_stream_of_formats_and_settings) {
     NoValidationErrors guard;
     Fixture f;
