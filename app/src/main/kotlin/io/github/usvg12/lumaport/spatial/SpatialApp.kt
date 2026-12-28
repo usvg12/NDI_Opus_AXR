@@ -16,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -254,11 +255,13 @@ private fun Controls(
 ) {
     val interrupted by receiver.sound.interrupted.collectAsStateWithLifecycle()
     if (ui.controls) {
-        Panel(BAR_WIDTH, BAR_HEIGHT, belowScreen(height, BAR_HEIGHT, closer), SubspaceModifier.testTag("controls"), corners = 28f) {
+        var barHeight by remember { mutableFloatStateOf(BAR_HEIGHT) }
+        Panel(BAR_WIDTH, barHeight, belowScreen(height, barHeight, closer), SubspaceModifier.testTag("controls"), corners = 28f) {
             ControlBar(
                 state, ui.panel, ui::open, screen::change, onClose = { receiver.stage.close(screen) },
                 Modifier.fillMaxSize().then(with(ui) { Modifier.keepsControls() }),
                 interrupted, receiver.sound::reclaim, spatial = true, actions.toggleSpace, onSuggestion = { ui.adjust(AdjustTab.Format) },
+                onHeight = { barHeight = maxOf(BAR_HEIGHT, it.value) },
             )
         }
     }

@@ -23,10 +23,15 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.toSize
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import io.github.usvg12.lumaport.AppRule
 import io.github.usvg12.lumaport.MainActivity
+import io.github.usvg12.lumaport.cutOffTexts
+import io.github.usvg12.lumaport.directionOf
 import io.github.usvg12.lumaport.engine.PlayerState
 import io.github.usvg12.lumaport.engine.RuntimeStatus
 import io.github.usvg12.lumaport.until
@@ -201,6 +206,41 @@ class FlatAppTest {
         press("Adjust")
         compose.onNodeWithText("Brightness").assertIsDisplayed()
         assertThat(videoView()!!.width).isGreaterThan(300)
+    }
+
+    @Test @Config(fontScale = 2f) fun `the largest text fits on a tablet`() = checkThatTextFits()
+    @Test @Config(qualifiers = "w411dp-h891dp-port", fontScale = 2f) fun `the largest text fits on a phone`() = checkThatTextFits()
+    @Test @Config(qualifiers = "w891dp-h411dp-land", fontScale = 2f) fun `the largest text fits on a phone on its side`() = checkThatTextFits()
+
+    private fun checkThatTextFits() {
+        fun check(where: String) = assertWithMessage(where).that(compose.cutOffTexts()).isEmpty()
+        compose.until("the question") { isThere("The NDI library is missing") }
+        check("Start")
+        press("Settings")
+        check("Settings")
+        press("Close the panel")
+        choose("Moving test picture")
+        for (label in listOf("Sources", "Adjust", "Close")) {
+            val button = compose.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode()
+            assertWithMessage(label).that(button.boundsInRoot.size).isEqualTo(button.size.toSize())  // All of it.
+        }
+        check("Controls")
+        press("Adjust")
+        for (tab in listOf("3D", "Cut-out", "Sound", "Signal", "Details", "Picture")) {
+            press(tab)
+            if (tab == "Cut-out") press("Remove a colour")
+            check(tab)
+        }
+        assertThat(videoView()!!.isShown).isTrue()
+    }
+
+    @Test
+    @Config(qualifiers = "ar-rEG-ldrtl-w1280dp-h800dp-land")
+    fun `English stays English in Arabic surroundings`() {
+        choose("Moving test picture")
+        press("Adjust")
+        press("Sound")
+        for (text in listOf("1920 × 1080p60", "2 channels, 48 kHz")) assertThat(compose.directionOf(text)).isEqualTo(LayoutDirection.Ltr)
     }
 
     @Test fun `remembers what was open`() {

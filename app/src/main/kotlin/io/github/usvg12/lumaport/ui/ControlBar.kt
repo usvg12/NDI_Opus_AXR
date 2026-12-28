@@ -14,9 +14,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -25,12 +26,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.usvg12.lumaport.R
 import io.github.usvg12.lumaport.core.ScreenState
@@ -57,17 +61,21 @@ fun ControlBar(
     onToggleSpace: (() -> Unit)? = null,
     /** The picture looks like 3D, and somebody should decide whether it is. */
     onSuggestion: () -> Unit = {},
+    /** How high it has to be to show everything: with large text it takes more than one line. */
+    onHeight: (Dp) -> Unit = {},
 ) = Surface(modifier, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)) {
     fun toggle(panel: Panel) = onPanel(if (open == panel) null else panel)
+    val density = LocalDensity.current
     BoxWithConstraints(contentAlignment = Alignment.Center) {
         // Where the slider does not fit, the one among the sound settings has to do.
         val roomy = maxWidth >= 520.dp
         FlowRow(
-            Modifier.fillMaxWidth().padding(8.dp),
+            // Without room to scroll, a line that does not fit would be left out.
+            Modifier.verticalScroll(rememberScrollState()).onSizeChanged { onHeight(with(density) { it.height.toDp() }) }.fillMaxWidth().padding(8.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            NowShowing(state, Modifier.weight(1f).widthIn(min = 160.dp).clickable(role = Role.Button) { toggle(Panel.Sources) })
+            NowShowing(state, Modifier.weight(1f).widthIn(min = 160.dp * density.fontScale).clickable(role = Role.Button) { toggle(Panel.Sources) })
             FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
                 if (state.suggestion != null) Action(R.drawable.ic_stereo, stringResource(R.string.suggest_3d), onSuggestion, emphasized = true)
                 Volume(state, interrupted, onReclaimSound, onChange, slider = roomy)
@@ -146,8 +154,8 @@ private fun Volume(
 
 /** Shown instead of the picture while there is none. */
 @Composable
-fun MessageCard(message: Message, modifier: Modifier = Modifier, action: Pair<String, () -> Unit>? = null) = Column(
-    modifier.padding(24.dp),
+fun MessageCard(message: Message, modifier: Modifier = Modifier) = Column(
+    modifier.verticalScroll(rememberScrollState()).padding(24.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(12.dp),
 ) {
@@ -155,5 +163,4 @@ fun MessageCard(message: Message, modifier: Modifier = Modifier, action: Pair<St
     else Symbol(R.drawable.ic_warning, size = 36.dp, tint = MaterialTheme.colorScheme.primary)
     Text(message.title, style = MaterialTheme.typography.titleLarge, color = Color.White, textAlign = TextAlign.Center)
     if (message.detail.isNotEmpty()) Centered(message.detail, Modifier.widthIn(max = 460.dp))
-    if (action != null) FilledTonalButton(action.second) { Text(action.first) }
 }

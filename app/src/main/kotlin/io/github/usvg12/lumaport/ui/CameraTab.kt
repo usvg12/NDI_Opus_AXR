@@ -6,11 +6,9 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,26 +46,26 @@ fun CameraTab(state: ScreenState, onCommand: (PtzCommand) -> Unit, onWebControl:
     }
     SpringSlider(stringResource(R.string.zoom)) { onCommand(PtzCommand.Zoom(it)) }
     SpringSlider(stringResource(R.string.focus)) { onCommand(PtzCommand.Focus(it)) }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilledTonalButton({ onCommand(PtzCommand.AutoFocus) }) { Text(stringResource(R.string.auto_focus)) }
-        FilledTonalButton({ onCommand(PtzCommand.AutoExposure) }) { Text(stringResource(R.string.auto_exposure)) }
-        FilledTonalButton({ onCommand(PtzCommand.AutoWhiteBalance) }) { Text(stringResource(R.string.auto_white)) }
+    Buttons {
+        ActionButton(stringResource(R.string.auto_focus)) { onCommand(PtzCommand.AutoFocus) }
+        ActionButton(stringResource(R.string.auto_exposure)) { onCommand(PtzCommand.AutoExposure) }
+        ActionButton(stringResource(R.string.auto_white)) { onCommand(PtzCommand.AutoWhiteBalance) }
     }
 
     var storing by remember { mutableStateOf(false) }
     Heading(stringResource(R.string.presets))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Buttons {
         for (number in 0..7) {
-            FilledTonalButton({
+            ActionButton("${number + 1}") {
                 onCommand(if (storing) PtzCommand.StorePreset(number) else PtzCommand.RecallPreset(number))
                 storing = false
-            }) { Text("${number + 1}") }
+            }
         }
     }
     SwitchSetting(stringResource(R.string.store_preset), storing, { storing = it }, stringResource(if (storing) R.string.store_preset_now else R.string.store_preset_detail))
 
     if (state.viewer.webControl.isNotBlank()) {
-        FilledTonalButton({ onWebControl(state.viewer.webControl) }) { Text(stringResource(R.string.web_control)) }
+        ActionButton(stringResource(R.string.web_control)) { onWebControl(state.viewer.webControl) }
     }
 }
 

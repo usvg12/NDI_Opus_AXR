@@ -17,6 +17,7 @@ import androidx.xr.arcore.testing.ArCoreTestRule
 import androidx.xr.scenecore.testing.SceneCoreTestRule
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.usvg12.lumaport.engine.PtzCommand
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,7 +46,15 @@ class PanelPictures {
     private fun take(name: String, containing: SemanticsMatcher, without: SemanticsMatcher = hasText("Something that is nowhere")) {
         val root = compose.onNode(isRoot() and hasAnyDescendant(containing) and !hasAnyDescendant(without)).fetchSemanticsNode().root as ViewRootForTest
         val view = root.view
-        compose.runOnUiThread { createBitmap(view.width, view.height).also { view.draw(Canvas(it)) } }.captureRoboImage("build/outputs/panels/$name.png")
+        compose.runOnUiThread { createBitmap(view.width, view.height).also { view.draw(Canvas(it)) } }.captureRoboImage("build/outputs/$folder/$name.png")
+    }
+
+    private var folder = "panels"
+
+    @Test @Config(fontScale = 2f) fun `take them with the largest text`() {
+        assumeTrue("Nobody is going to look at them", System.getProperty("roborazzi.test.record").toBoolean())
+        folder = "panels-large-text"
+        `take them`()
     }
 
     @Test fun `take them`() {

@@ -6,14 +6,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -66,12 +68,13 @@ fun AdjustPane(
 ) = Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
     Row {
         Column(
-            Modifier.fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainerLow).verticalScroll(rememberScrollState()).padding(8.dp).width(76.dp),
+            Modifier.fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainerLow).verticalScroll(rememberScrollState())
+                .padding(8.dp).widthIn(min = 76.dp).width(IntrinsicSize.Max),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             for (entry in AdjustTab.entries) {
                 if (entry == AdjustTab.Camera && !state.viewer.ptz) continue
-                Action(entry.icon, stringResource(entry.label), { onTab(entry) }, Modifier.width(76.dp), selected = entry == tab)
+                Action(entry.icon, stringResource(entry.label), { onTab(entry) }, Modifier.fillMaxWidth(), selected = entry == tab)
             }
         }
         Pane(
@@ -164,7 +167,7 @@ private fun FormatTab(state: ScreenState, onChange: ((SourceSettings) -> SourceS
     val s = state.settings
     state.suggestion?.let { layout ->
         Notice(R.drawable.ic_stereo, stringResource(R.string.looks_3d), stringResource(R.string.looks_3d_detail, layoutName(layout))) {
-            FilledTonalButton({ onChange { it.copy(layout = layout) } }) { Text(stringResource(R.string.show_3d)) }
+            ActionButton(stringResource(R.string.show_3d)) { onChange { it.copy(layout = layout) } }
             TextButton({ onChange { it.copy(layout = StereoLayout.Mono) } }) { Text(stringResource(R.string.keep_2d)) }
         }
     }

@@ -132,8 +132,8 @@
     <!-- Sound -->
     <string name="tab_sound">Sound</string>
     <plurals name="audio_format">
-        <item quantity="one">%1$d channel, %2$s kHz</item>
-        <item quantity="other">%1$d channels, %2$s kHz</item>
+        <item quantity="one">%1$s channel, %2$s kHz</item>
+        <item quantity="other">%1$s channels, %2$s kHz</item>
     </plurals>
     <string name="no_audio">This source is not sending any sound at the moment.</string>
     <string name="channels">Channels</string>

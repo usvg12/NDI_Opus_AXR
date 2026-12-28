@@ -1,9 +1,5 @@
 package io.github.usvg12.lumaport.ui
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -72,14 +68,14 @@ fun PlacePane(
             stringResource(R.string.screen_size), chosen, MIN_SCREEN_WIDTH..MAX_SCREEN_WIDTH, chosen,
             { "${fieldOfView(it).roundToInt()}°" }, { chosen = it }, onFinished = { onWidth(chosen) },
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton({ onWidth(640f) }) { Text(stringResource(R.string.size_small)) }
-            FilledTonalButton({ onWidth(1280f) }) { Text(stringResource(R.string.size_medium)) }
-            FilledTonalButton({ onWidth(1920f) }) { Text(stringResource(R.string.size_large)) }
+        Buttons {
+            ActionButton(stringResource(R.string.size_small)) { onWidth(640f) }
+            ActionButton(stringResource(R.string.size_medium)) { onWidth(1280f) }
+            ActionButton(stringResource(R.string.size_large)) { onWidth(1920f) }
             if (nativeWidthDp != null) {
-                FilledTonalButton({ onWidth(nativeWidthDp.coerceIn(MIN_SCREEN_WIDTH, MAX_SCREEN_WIDTH)) }) { Text(stringResource(R.string.size_native)) }
+                ActionButton(stringResource(R.string.size_native)) { onWidth(nativeWidthDp.coerceIn(MIN_SCREEN_WIDTH, MAX_SCREEN_WIDTH)) }
             }
-            FilledTonalButton(onRecenter) { Text(stringResource(R.string.recenter)) }
+            ActionButton(stringResource(R.string.recenter), onRecenter)
         }
         Hint(stringResource(R.string.place_detail))
         SwitchSetting(stringResource(R.string.follow), follow, onFollow, stringResource(if (followRefused) R.string.follow_refused else R.string.follow_detail))

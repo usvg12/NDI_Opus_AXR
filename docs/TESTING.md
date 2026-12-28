@@ -21,7 +21,8 @@ To see what the panels look like, without a device:
 ./gradlew :app:testDebugUnitTest --tests '*PanelPictures*' -Proborazzi.test.record=true
 ```
 
-The pictures are then in `app/build/outputs/panels`.
+The pictures are then in `app/build/outputs/panels`, and in `panels-large-text` beside it as they are for people who have
+chosen the largest text in Android's settings.
 
 ## The engine
 
@@ -43,7 +44,7 @@ cmake --build build/host && ctest --test-dir build/host --output-on-failure
 | `test_ndi` | Loading the library, discovery, receiving, malformed input. With the stand-in, which keeps the books: every frame must be returned once, to the right receiver |
 | `test_player` | Connections that break, sources that move, precision that has to be reduced, cameras that have to stop |
 | `test_render` | Every pixel format, matrix, transfer function and pass against a reference calculated on the processor in double precision |
-| `test_render_loop` | Windows that come and go, lost devices, frames in any order |
+| `test_render_loop` | Windows that come and go, lost devices, frames in any order, and each step of setting up that fails once |
 | `test_engine` | All of it together |
 | `test_ndi_real` | The same with a genuine NDI library, see below |
 

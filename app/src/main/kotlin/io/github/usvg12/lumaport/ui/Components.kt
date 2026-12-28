@@ -8,8 +8,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +25,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -97,7 +99,7 @@ fun Pane(
     title: String,
     onClose: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    actions: @Composable RowScope.() -> Unit = {},
+    actions: @Composable () -> Unit = {},
     below: @Composable ColumnScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) = Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
@@ -106,8 +108,11 @@ fun Pane(
             Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            actions()
+            // Where there is no room for both, the actions go below the title.
+            FlowRow(Modifier.weight(1f), itemVerticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f).width(IntrinsicSize.Max), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                actions()
+            }
             if (onClose != null) IconAction(R.drawable.ic_close, stringResource(R.string.close_panel), onClose)
             else Spacer(Modifier.heightIn(min = TouchTarget))
         }
@@ -140,17 +145,19 @@ fun SliderSetting(
     enabled: Boolean = true,
     onFinished: (() -> Unit)? = null,
 ) = Column {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(Modifier.fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        Text(text(value), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (value != default) {
-            Spacer(Modifier.width(8.dp))
-            Text(
-                stringResource(R.string.reset),
-                Modifier.clip(CircleShape).clickable(role = Role.Button) { onChange(default) }.padding(horizontal = 10.dp, vertical = 6.dp),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(text(value), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (value != default) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    stringResource(R.string.reset),
+                    Modifier.clip(CircleShape).clickable(role = Role.Button) { onChange(default) }.padding(horizontal = 10.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
         }
     }
     val described = text(value)
@@ -188,16 +195,26 @@ fun SwitchSetting(label: String, checked: Boolean, onChange: (Boolean) -> Unit, 
     Switch(checked, onCheckedChange = null, enabled = enabled)
 }
 
+/** Several things next to each other, or below each other where there is no room. */
+@Composable
+fun Buttons(modifier: Modifier = Modifier, content: @Composable FlowRowScope.() -> Unit) = FlowRow(
+    modifier,
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+    itemVerticalAlignment = Alignment.CenterVertically,
+    content = content,
+)
+
+/** Something to do, in the size of the choices below. */
+@Composable
+fun ActionButton(text: String, onClick: () -> Unit) = FilledTonalButton(onClick, Modifier.heightIn(min = 48.dp)) { Text(text) }
+
 /** One of a few. All of them are visible, so that choosing takes a single tap. */
 @Composable
 fun <T> ChoiceSetting(label: String?, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, detail: String? = null) =
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (label != null) Text(label, style = MaterialTheme.typography.bodyLarge)
-        FlowRow(
-            Modifier.selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        Buttons(Modifier.selectableGroup()) {
             for ((value, text) in options) {
                 val chosen = value == selected
                 val colors = MaterialTheme.colorScheme
@@ -230,7 +247,7 @@ fun Tag(text: String, background: Color, modifier: Modifier = Modifier, color: C
 
 /** Something the user needs to know, perhaps with something they can do about it. */
 @Composable
-fun Notice(@DrawableRes icon: Int, title: String, text: String, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) = Surface(
+fun Notice(@DrawableRes icon: Int, title: String, text: String, modifier: Modifier = Modifier, actions: @Composable FlowRowScope.() -> Unit = {}) = Surface(
     modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh,
 ) {
     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -239,7 +256,7 @@ fun Notice(@DrawableRes icon: Int, title: String, text: String, modifier: Modifi
             Text(title, style = MaterialTheme.typography.titleMedium)
         }
         Hint(text)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), content = actions)
+        Buttons(content = actions)
     }
 }
 

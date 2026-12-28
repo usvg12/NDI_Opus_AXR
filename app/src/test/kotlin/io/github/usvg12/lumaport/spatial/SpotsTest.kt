@@ -62,8 +62,8 @@ class SpotsTest {
     }
 
     @Test fun `nothing hides the controls`() {
-        for ((width, height) in sizes) {
-            val controls = belowScreen(height, 92f).corners(880f, 92f) + besideScreen(width, 560f).corners(560f, 720f) + besideScreen(width, 560f, left = true).corners(560f, 720f)
+        for ((width, height) in sizes) for (bar in listOf(92f, 200f)) {  // With large text it takes more than one line.
+            val controls = belowScreen(height, bar).corners(880f, bar) + besideScreen(width, 560f).corners(560f, 720f) + besideScreen(width, 560f, left = true).corners(560f, 720f)
             // No screen has any part that is nearer than its middle.
             for (corner in controls) assertThat(corner.distance).isLessThan(VIEWING_DISTANCE.toDouble())
         }
@@ -74,7 +74,7 @@ class SpotsTest {
         val picture = Spot().corners(width, height)
         assertThat(besideScreen(width, 560f).at(-280f, 0f).right).isGreaterThan(picture.maxOf { it.right })
         assertThat(besideScreen(width, 560f, left = true).at(280f, 0f).right).isLessThan(picture.minOf { it.right })
-        assertThat(belowScreen(height, 92f).at(0f, 46f).up).isLessThan(Spot().at(0f, -height / 2).up)
+        for (bar in listOf(92f, 200f)) assertThat(belowScreen(height, bar).at(0f, bar / 2).up).isLessThan(Spot().at(0f, -height / 2).up)
         // Within easy reach of the eyes even then.
         for ((w, h) in sizes) {
             assertThat(besideScreen(w, 560f).at(0f, 0f).right).isLessThan(46.1)

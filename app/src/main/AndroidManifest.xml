@@ -16,12 +16,13 @@
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
     <uses-feature android:name="android.hardware.vulkan.version" android:required="true" android:version="0x401000" />
 
+    <!-- All texts are in English, so they must not be turned around where people read from right to left. -->
     <application
         android:name=".LumaPortApp"
         android:dataExtractionRules="@xml/data_extraction"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:supportsRtl="true"
+        android:supportsRtl="false"
         android:theme="@style/Theme.LumaPort">
 
         <!-- There is one receiver, so one activity. It arranges itself when the window changes, without starting anew. -->

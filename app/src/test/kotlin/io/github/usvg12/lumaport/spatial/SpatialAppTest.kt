@@ -7,6 +7,7 @@ import android.media.AudioTrack
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -18,6 +19,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.xr.arcore.testing.ArCoreTestRule
@@ -49,9 +52,12 @@ import androidx.xr.scenecore.testing.ResizableComponentTester
 import androidx.xr.scenecore.testing.SceneCoreTestRule
 import androidx.xr.scenecore.testing.SurfaceEntityTester
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import io.github.usvg12.lumaport.AppRule
 import io.github.usvg12.lumaport.MainActivity
 import io.github.usvg12.lumaport.core.Surroundings
+import io.github.usvg12.lumaport.cutOffTexts
+import io.github.usvg12.lumaport.directionOf
 import io.github.usvg12.lumaport.engine.PlayerState
 import io.github.usvg12.lumaport.engine.Projection
 import io.github.usvg12.lumaport.engine.StereoLayout
@@ -460,6 +466,47 @@ class SpatialAppTest {
     }
 
     /** The simulated tracking only survives the end of a test if it has been paused before. */
+    @Test
+    @Config(qualifiers = "ar-rEG-ldrtl")
+    fun `English stays English in Arabic surroundings`() {
+        choose("Moving test picture")
+        press("Adjust")
+        press("Sound")
+        for (text in listOf("1920 × 1080p60", "2 channels, 48 kHz")) assertThat(compose.directionOf(text)).isEqualTo(LayoutDirection.Ltr)
+    }
+
+    @Test fun `everything has the room it needs`() = checkThatEverythingFits()
+    @Test @Config(fontScale = 1.3f) fun `everything has the room it needs with larger text`() = checkThatEverythingFits()
+    @Test @Config(fontScale = 2f) fun `everything has the room it needs with the largest text`() = checkThatEverythingFits()
+
+    private fun checkThatEverythingFits() {
+        fun check(where: String) = assertWithMessage(where).that(compose.cutOffTexts()).isEmpty()
+        compose.until("the sources") { device.receiver.engine.state.value.sources.size == 3 }
+        check("Start")
+        press("Settings")
+        check("Settings")
+        press("Close the panel")
+        device.ndi.startSending(camera = true)
+        choose("Camera 1")
+        compose.until("the camera") { device.selected!!.state.value.viewer.ptz }
+        val controls = listOf("Sources", "Adjust", "Place", "Home Space", "Close")
+        for (label in controls) {
+            val button = compose.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode()
+            assertWithMessage(label).that(button.boundsInRoot.size).isEqualTo(button.size.toSize())  // All of it.
+        }
+        check("Controls")
+        press("Adjust")
+        for (tab in listOf("3D", "Cut-out", "Sound", "Signal", "Camera", "Details", "Picture")) {
+            press(tab)
+            if (tab == "Cut-out") press("Remove a colour")
+            check(tab)
+        }
+        for (panel in listOf("Place", "Sources")) {
+            press(panel)
+            check(panel)
+        }
+    }
+
     private fun pauseTracking() {
         compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         compose.waitForIdle()

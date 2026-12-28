@@ -2,7 +2,13 @@ package io.github.usvg12.lumaport
 
 import android.app.Application
 import android.os.Looper
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
 import io.github.usvg12.lumaport.core.Receiver
 import io.github.usvg12.lumaport.core.Report
@@ -60,6 +66,29 @@ class AppRule(private val headset: Boolean = true, private val withNdi: Boolean 
         val fakeNdi = File(System.getProperty("lp.fakeNdi")!!)
     }
 }
+
+/** Which way a text is written. From right to left, "1920 × 1080p60" reads "1080p60 × 1920". */
+fun ComposeTestRule.directionOf(text: String): LayoutDirection {
+    val layouts = mutableListOf<TextLayoutResult>()
+    onNodeWithText(text).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
+    return layouts.single().layoutInput.layoutDirection
+}
+
+/** Every text of which something is cut off, or a word broken in two. What is further down in a list is only out of sight. */
+fun ComposeTestRule.cutOffTexts(): List<String> =
+    onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes().mapNotNull { node ->
+        val layouts = mutableListOf<TextLayoutResult>()
+        check(node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts))
+        val layout = layouts.single()
+        val text = layout.layoutInput.text.text
+        val visible = node.boundsInRoot
+        val lines = 0 until layout.lineCount
+        text.takeIf {
+            layout.didOverflowHeight || !visible.isEmpty && visible.width < node.size.width - 1 ||
+                lines.any { layout.getLineRight(it) - layout.getLineLeft(it) > node.size.width + 1 } ||
+                lines.drop(1).any { line -> layout.getLineStart(line).let { text[it - 1].isLetterOrDigit() && text[it].isLetterOrDigit() } }
+        }
+    }
 
 /** The engine works in real time, unlike the test's clock. */
 fun ComposeTestRule.until(what: String, describe: () -> String = { "" }, seconds: Int = 20, condition: () -> Boolean) {

@@ -2,9 +2,10 @@ package io.github.usvg12.lumaport.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,7 +67,7 @@ fun DetailsTab(state: ScreenState, stats: ViewerStats, outputLatencyMs: Double, 
         Line(R.string.details_drift, String.format(Locale.ROOT, "%+.0f ppm", audio.ppm))
         Line(R.string.details_gaps, "${audio.underruns + if (audio.direct) audio.outputUnderruns else outputUnderruns.toLong()}")
     }
-    FilledTonalButton(onCopyReport) { Text(stringResource(R.string.copy_report)) }
+    ActionButton(stringResource(R.string.copy_report), onCopyReport)
     Hint(stringResource(R.string.copy_report_detail))
 }
 
@@ -77,7 +78,8 @@ private fun Group(title: Int, content: @Composable () -> Unit) = Column(vertical
 }
 
 @Composable
-private fun Line(label: Int, value: String) = Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-    Text(stringResource(label), Modifier.weight(0.42f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text(value, Modifier.weight(0.58f), style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"), textAlign = TextAlign.End)
+private fun Line(label: Int, value: String) = FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    Text(stringResource(label), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // Goes to the next line unless all of it fits.
+    Text(value, Modifier.weight(1f).width(IntrinsicSize.Max), style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"), textAlign = TextAlign.End)
 }
