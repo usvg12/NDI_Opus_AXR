@@ -1,5 +1,6 @@
 #include "core/ndi/xml_scan.h"
 
+#include <cstddef>
 #include <cstdint>
 
 namespace lp {

@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <ratio>
 
 namespace lptest {
 namespace {

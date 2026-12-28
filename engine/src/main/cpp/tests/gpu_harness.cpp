@@ -1,5 +1,6 @@
 #include "tests/gpu_harness.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace lptest {

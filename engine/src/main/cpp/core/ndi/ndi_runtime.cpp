@@ -4,6 +4,8 @@
 #include <unistd.h>
 
 #include <charconv>
+#include <cstddef>
+#include <system_error>
 
 #include "core/base/log.h"
 
