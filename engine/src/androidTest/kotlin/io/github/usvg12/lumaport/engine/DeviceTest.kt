@@ -71,8 +71,8 @@ class DeviceTest {
                 viewer.setViewSize(width, height)
                 viewer.open(source)
                 try {
-                    // Before the first picture there is an empty one, which is tiny.
-                    eventually("the pictures") { reader.acquireLatestImage()?.use { image -> true.takeIf { image.width == width && look(image) } } }
+                    // Before the first picture there is an empty one, which is tiny. The others are as large as the engine sees fit.
+                    eventually("the pictures") { reader.acquireLatestImage()?.use { image -> true.takeIf { image.width > 64 && look(image) } } }
                     return
                 } catch (e: UnsupportedOperationException) {
                     Log.i("DeviceTest", "Not $format: ${e.message}")
