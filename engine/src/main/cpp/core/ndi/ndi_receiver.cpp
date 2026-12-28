@@ -130,6 +130,15 @@ NdiReceiver::NdiReceiver(std::shared_ptr<NdiRuntime> runtime, std::shared_ptr<Re
     // Ask for the hardware decoder for H.264/HEVC sources. Sources using NDI's own codec ignore this.
     sendMetadata(*handle_, "<ndi_video_codec type=\"hardware\"/>");
 
+    if (options.bandwidth != Bandwidth::AudioOnly) {
+        videoWorker_.start("lp-video", ThreadRole::Display, [this] { runVideo(); });
+    }
+    if (options.audio) {
+        audioWorker_.start("lp-audio", ThreadRole::Audio, [this] { runAudio(); });
+    }
+    metadataWorker_.start("lp-meta", ThreadRole::Normal, [this] { runMetadata(); });
+
+    // Last, because looking up a server's name can take a while, and the picture should not wait for that.
     // Advertising is only possible through a discovery server, and creating an advertiser without one blocks.
     // Before 6.4, destroying one can bring down the whole process ("fixed a crash that could occur when
     // destroying NDI sender or receiver advertisers and listeners", its release notes say). Being listed in a
@@ -145,14 +154,6 @@ NdiReceiver::NdiReceiver(std::shared_ptr<NdiRuntime> runtime, std::shared_ptr<Re
                                              /*allow_monitoring=*/true, nullptr);
         }
     }
-
-    if (options.bandwidth != Bandwidth::AudioOnly) {
-        videoWorker_.start("lp-video", ThreadRole::Display, [this] { runVideo(); });
-    }
-    if (options.audio) {
-        audioWorker_.start("lp-audio", ThreadRole::Audio, [this] { runAudio(); });
-    }
-    metadataWorker_.start("lp-meta", ThreadRole::Normal, [this] { runMetadata(); });
 }
 
 NdiReceiver::~NdiReceiver() {
