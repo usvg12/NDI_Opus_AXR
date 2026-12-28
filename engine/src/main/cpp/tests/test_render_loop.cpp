@@ -1,0 +1,459 @@
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <functional>
+#include <mutex>
+#include <random>
+#include <thread>
+#include <utility>
+
+#include "core/base/clock.h"
+#include "core/render/render_loop.h"
+#include "tests/gpu_harness.h"
+#include "tests/headless_window.h"
+#include "tests/testing.h"
+
+using namespace lp;
+using namespace std::chrono_literals;
+using lptest::TestFrame;
+using FakeWindow = lptest::HeadlessWindow;
+
+namespace {
+
+/// Counts how many frames are being held, to catch any that are leaked.
+struct CountedStorage final : FrameStorage {
+    explicit CountedStorage(std::atomic<int>& c) : count(c) { ++count; }
+    ~CountedStorage() override { --count; }
+    std::atomic<int>& count;
+};
+
+struct Fixture {
+    std::mutex mutex;
+    std::condition_variable changed;
+    std::vector<RenderLoop::ShownFrame> shown;
+    std::atomic<int> framesHeld{0};
+    std::atomic<int> gpusCreated{0};
+    std::function<void(Gpu&)> tamper;
+    std::vector<uint8_t> pixels;
+    std::unique_ptr<RenderLoop> loop;
+    uint64_t sequence = 0;
+
+    explicit Fixture(std::function<void(Gpu&)> tamperWith = {}, bool validation = true) : tamper(std::move(tamperWith)) {
+        lptest::GpuHarness::get();  // Skips the test if there is no Vulkan at all.
+        RenderLoop::Config config;
+        config.validation = validation;
+        config.onShown = [this](const RenderLoop::ShownFrame& f) {
+            std::lock_guard lock(mutex);
+            shown.push_back(f);
+            changed.notify_all();
+        };
+        config.onGpuCreated = [this](Gpu& gpu) {
+            ++gpusCreated;
+            if (tamper) tamper(gpu);
+        };
+        loop = std::make_unique<RenderLoop>(config);
+    }
+
+    VideoFrame frame(int width = 320, int height = 180, PixelFormat pixel = PixelFormat::UYVY, FieldMode field = FieldMode::Progressive) {
+        VideoFrame f;
+        const int perPixel = pixel == PixelFormat::BGRA ? 4 : 2;
+        f.format = {pixel, width, height, width * perPixel, field};
+        f.planes = *describePlanes(f.format);
+        std::size_t bytes = 0;
+        for (int i = 0; i < f.planes.count; ++i) {
+            const auto& p = f.planes.plane[static_cast<std::size_t>(i)];
+            bytes = std::max(bytes, p.offset + p.sizeBytes());
+        }
+        // Every frame points at the same grey pixels: only the plumbing is being tested here.
+        if (pixels.size() < bytes) {
+            REQUIRE(framesHeld == 0 || pixels.empty());
+            pixels.assign(std::max<std::size_t>(bytes, 4 << 20), 128);
+        }
+        f.data = pixels.data();
+        f.rate = {60, 1};
+        f.arrivalNs = nowNs();
+        f.sequence = ++sequence;
+        f.storage = std::make_unique<CountedStorage>(framesHeld);
+        return f;
+    }
+
+    bool waitForShown(std::size_t count, std::chrono::milliseconds limit = 5s) {
+        std::unique_lock lock(mutex);
+        return changed.wait_for(lock, limit, [&] { return shown.size() >= count; });
+    }
+    std::size_t shownCount() {
+        std::lock_guard lock(mutex);
+        return shown.size();
+    }
+    RenderLoop::ShownFrame last() {
+        std::lock_guard lock(mutex);
+        return shown.back();
+    }
+};
+
+/// Waits for something that another thread will do soon. Compiling shaders takes a software GPU a while.
+bool eventually(const std::function<bool()>& condition, std::chrono::milliseconds limit = 5s) {
+    const auto deadline = std::chrono::steady_clock::now() + limit;
+    while (!condition()) {
+        if (std::chrono::steady_clock::now() > deadline) return false;
+        std::this_thread::sleep_for(2ms);
+    }
+    return true;
+}
+
+struct NoValidationErrors {
+    const int before = Gpu::validationErrors();
+    ~NoValidationErrors() { CHECK_EQ(Gpu::validationErrors(), before); }
+};
+
+}  // namespace
+
+// ---------------------------------------------------------------------------------------------------------
+// Output size
+
+TEST(sizer_leaves_a_good_fit_alone) {
+    OutputSizer s;
+    CHECK((s.update({1920, 1080}, {}, 1, 1, 0) == EyeSize{1920, 1080}));          // Nothing known about the view.
+    CHECK((OutputSizer().update({1920, 1080}, {1700, 956}, 1, 1, 0) == EyeSize{1920, 1080}));
+    CHECK((OutputSizer().update({1920, 1080}, {1960, 1100}, 1, 1, 0) == EyeSize{1920, 1080}));
+}
+
+TEST(sizer_follows_the_view) {
+    const EyeSize small = OutputSizer().update({3840, 2160}, {1200, 675}, 1, 1, 0);
+    CHECK(small.width >= 1200 * 1.1 && small.width <= 1200 * 1.6);
+    CHECK_NEAR(static_cast<double>(small.width) / small.height, 16.0 / 9, 0.01);
+    const EyeSize large = OutputSizer().update({1280, 720}, {2400, 1350}, 1, 1, 0);
+    CHECK_EQ(large.width, 2560);  // No more than twice the source.
+    // Half-width stereo: each axis gets what it needs.
+    const EyeSize squeezed = OutputSizer().update({960, 1080}, {1900, 1069}, 2, 1, 0);
+    CHECK_EQ(squeezed.width, 1920);
+    CHECK_EQ(squeezed.height, 1080);
+}
+
+TEST(sizer_respects_limits) {
+    OutputSizer s;
+    s.setLimits({4096, 4096, 8'000'000});
+    const EyeSize e = s.update({3840, 2160}, {3500, 1970}, 2, 1, 0);
+    CHECK(e.width * 2 <= 4096);
+    CHECK(static_cast<int64_t>(e.width) * 2 * e.height <= 8'000'000);
+    CHECK_NEAR(static_cast<double>(e.width) / e.height, 16.0 / 9, 0.01);
+}
+
+TEST(sizer_waits_for_the_view_to_settle) {
+    OutputSizer s;
+    int64_t now = kNsPerSec;
+    const EyeSize first = s.update({3840, 2160}, {1200, 675}, 1, 1, now);
+    // Someone is resizing the screen: the size must not chase them.
+    for (int i = 0; i < 20; ++i) {
+        now += 100 * kNsPerMs;
+        CHECK((s.update({3840, 2160}, {1300 + i * 100, (1300 + i * 100) * 9 / 16}, 1, 1, now) == first) || i > 2);
+    }
+    const EyeSize view = {3200, 1800};
+    for (int i = 0; i < 10; ++i) s.update({3840, 2160}, view, 1, 1, now += 100 * kNsPerMs);
+    CHECK((s.update({3840, 2160}, view, 1, 1, now) == EyeSize{3840, 2160}));
+    CHECK_EQ(s.pendingUntilNs(), 0);
+    // Small movements afterwards change nothing at all.
+    for (int i = 0; i < 50; ++i) {
+        const int w = 3100 + (i % 7) * 30;
+        CHECK((s.update({3840, 2160}, {w, w * 9 / 16}, 1, 1, now += 100 * kNsPerMs) == EyeSize{3840, 2160}));
+    }
+    // A new source is adopted at once.
+    CHECK((s.update({1280, 720}, {}, 1, 1, now) == EyeSize{1280, 720}));
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// The loop
+
+TEST(loop_shows_frames_quickly) {
+    NoValidationErrors guard;
+    Fixture f;
+    auto window = std::make_shared<FakeWindow>();
+    f.loop->setWindow(window);
+    f.loop->submit(f.frame());
+    REQUIRE(f.waitForShown(1));
+    for (int i = 0; i < 60; ++i) {
+        const std::size_t before = f.shownCount();
+        f.loop->submit(f.frame());
+        REQUIRE(f.waitForShown(before + 1));
+    }
+    const RenderStats s = f.loop->stats();
+    CHECK_EQ(s.shown, 61);
+    CHECK_EQ(s.superseded, 0);
+    CHECK_EQ(s.width, 320);
+    CHECK(s.latencyMs.p50 < 20);  // On a software renderer.
+    CHECK(s.latencyMs.p50 > 0);
+    CHECK_EQ(s.recoveries, 0);
+    CHECK_EQ(window->frameRate.load(), 60.0f);
+    CHECK_EQ(f.framesHeld.load(), 0);
+    CHECK(!s.device.empty());
+}
+
+TEST(loop_draws_only_the_newest_of_a_burst) {
+    Fixture f;
+    // Without a window nothing can be shown, and only one frame may be kept.
+    for (int i = 0; i < 20; ++i) f.loop->submit(f.frame());
+    CHECK_EQ(f.framesHeld.load(), 1);
+    f.loop->setWindow(std::make_shared<FakeWindow>());
+    REQUIRE(f.waitForShown(1));
+    CHECK_EQ(f.last().sequence, 20u);
+    std::this_thread::sleep_for(50ms);
+    CHECK_EQ(f.shownCount(), 1u);
+    CHECK_EQ(f.loop->stats().superseded, 19);
+    CHECK_EQ(f.framesHeld.load(), 0);
+}
+
+TEST(loop_keeps_time_in_smooth_mode) {
+    Fixture f;
+    f.loop->setWindow(std::make_shared<FakeWindow>());
+    f.loop->submit(f.frame());
+    REQUIRE(f.waitForShown(1));
+    const int64_t start = nowNs() + 40 * kNsPerMs;
+    for (int i = 0; i < 5; ++i) f.loop->submit(f.frame(), start + i * 30 * kNsPerMs);
+    REQUIRE(f.waitForShown(6));
+    std::lock_guard lock(f.mutex);
+    for (std::size_t i = 1; i < 6; ++i) {
+        CHECK_EQ(f.shown[i].sequence, static_cast<uint64_t>(i + 1));
+        CHECK(f.shown[i].presentedNs >= f.shown[i].dueNs - kNsPerMs);
+        CHECK(f.shown[i].presentedNs < f.shown[i].dueNs + 25 * kNsPerMs);
+    }
+}
+
+TEST(loop_bounds_the_smooth_queue) {
+    Fixture f;
+    f.loop->setWindow(std::make_shared<FakeWindow>());
+    const int64_t later = nowNs() + 300 * kNsPerMs;
+    for (int i = 0; i < 50; ++i) f.loop->submit(f.frame(), later + i);
+    CHECK(f.framesHeld.load() <= 8);
+    REQUIRE(f.waitForShown(1));
+    CHECK_EQ(f.last().sequence, 50u);
+}
+
+TEST(loop_uses_every_field_but_shows_the_newest) {
+    NoValidationErrors guard;
+    Fixture f;
+    f.loop->setWindow(std::make_shared<FakeWindow>());
+    for (int i = 0; i < 40; ++i) {
+        f.loop->submit(f.frame(320, 90, PixelFormat::UYVY, i % 2 ? FieldMode::Field1 : FieldMode::Field0));
+        if (i % 2) std::this_thread::sleep_for(5ms);
+    }
+    REQUIRE(f.waitForShown(1));
+    std::this_thread::sleep_for(50ms);
+    CHECK_EQ(f.last().sequence, 40u);
+    CHECK_EQ(f.loop->stats().height, 180);
+    CHECK_EQ(f.framesHeld.load(), 0);
+}
+
+TEST(loop_redraws_when_settings_change) {
+    NoValidationErrors guard;
+    Fixture f;
+    f.loop->setWindow(std::make_shared<FakeWindow>());
+    f.loop->submit(f.frame(1280, 720));
+    REQUIRE(f.waitForShown(1));
+    CHECK_EQ(f.loop->stats().width, 1280);
+    f.loop->setViewSize({500, 281});  // The screen is small: fewer pixels will look better.
+    std::this_thread::sleep_for(300ms);
+    CHECK_EQ(f.loop->stats().width, 1280);
+    CHECK(eventually([&] { return f.loop->stats().width == 640; }));
+    RenderOptions options;
+    options.picture.layout = StereoLayout::SideBySide;
+    f.loop->setOptions(options);
+    CHECK(eventually([&] { return f.loop->stats().width >= 1000; }));  // Each eye now needs that many.
+    CHECK_EQ(f.shownCount(), 1u);          // Redrawing is not a new frame.
+    f.loop->clear();
+    CHECK(eventually([&] { return f.loop->stats().width == 0; }));
+    f.loop->submit(f.frame(640, 360));
+    REQUIRE(f.waitForShown(2));
+}
+
+TEST(loop_lets_go_of_a_window_before_returning) {
+    NoValidationErrors guard;
+    std::atomic<int> alive{0};
+    Fixture f;
+    std::atomic<bool> stop{false};
+    std::thread sender([&] {
+        while (!stop) {
+            f.loop->submit(f.frame());
+            std::this_thread::sleep_for(1ms);
+        }
+    });
+    for (int i = 0; i < 25; ++i) {
+        f.loop->setWindow(std::make_shared<FakeWindow>(&alive));
+        CHECK_EQ(alive.load(), 1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(i % 7 * 5));
+        if (i % 2) {
+            f.loop->setWindow(nullptr);
+            CHECK_EQ(alive.load(), 0);
+        }
+    }
+    stop = true;
+    sender.join();
+    const std::size_t before = f.shownCount();
+    f.loop->setWindow(std::make_shared<FakeWindow>(&alive));
+    f.loop->submit(f.frame());
+    CHECK(f.waitForShown(before + 1));
+    CHECK_EQ(f.loop->stats().recoveries, 0);
+    f.loop.reset();
+    CHECK_EQ(alive.load(), 0);
+    CHECK_EQ(f.framesHeld.load(), 0);
+}
+
+TEST(loop_survives_any_stream_of_formats_and_settings) {
+    NoValidationErrors guard;
+    Fixture f;
+    f.loop->setWindow(std::make_shared<FakeWindow>());
+    std::mt19937 rng(3);
+    f.frame(1920, 1080, PixelFormat::P216);  // Sizes the shared pixels.
+    const PixelFormat formats[] = {PixelFormat::UYVY, PixelFormat::P216, PixelFormat::PA16, PixelFormat::BGRA};
+    for (int i = 0; i < 150; ++i) {
+        const int w = 2 * static_cast<int>(8 + rng() % 400), h = 2 * static_cast<int>(8 + rng() % 300);
+        VideoFrame frame = f.frame(w, h, formats[rng() % 4], static_cast<FieldMode>(rng() % 4));
+        frame.color.transfer = static_cast<Transfer>(rng() % 3);
+        f.loop->submit(std::move(frame), rng() % 3 ? 0 : nowNs() + static_cast<int64_t>(rng() % 10) * kNsPerMs);
+        if (rng() % 4 == 0) {
+            RenderOptions o;
+            o.picture.layout = static_cast<StereoLayout>(rng() % 3);
+            o.picture.key = rng() % 2;
+            o.picture.swapEyes = rng() % 2;
+            o.picture.sharpness = static_cast<float>(rng() % 10) / 10;
+            f.loop->setOptions(o);
+        }
+        if (rng() % 6 == 0) f.loop->setViewSize({static_cast<int>(rng() % 3000), static_cast<int>(rng() % 2000)});
+        if (rng() % 20 == 0) f.loop->clear();
+        std::this_thread::sleep_for(std::chrono::microseconds(rng() % 6000));
+    }
+    const std::size_t before = f.shownCount();
+    f.loop->submit(f.frame());
+    CHECK(f.waitForShown(before + 1));
+    CHECK_EQ(f.loop->stats().recoveries, 0);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// When things break
+
+namespace {
+std::atomic<int> gLoseDeviceIn{-1};
+std::atomic<int> gOutOfDate{0};
+std::atomic<int> gFailSwapchains{0};
+PFN_vkQueueSubmit gRealSubmit;
+PFN_vkAcquireNextImageKHR gRealAcquire;
+PFN_vkCreateSwapchainKHR gRealCreateSwapchain;
+
+VKAPI_ATTR VkResult VKAPI_CALL submitOrLose(VkQueue queue, uint32_t count, const VkSubmitInfo* info, VkFence fence) {
+    if (gLoseDeviceIn >= 0 && gLoseDeviceIn-- == 0) return VK_ERROR_DEVICE_LOST;
+    return gRealSubmit(queue, count, info, fence);
+}
+VKAPI_ATTR VkResult VKAPI_CALL acquireOrRefuse(VkDevice d, VkSwapchainKHR s, uint64_t t, VkSemaphore sem, VkFence f, uint32_t* i) {
+    if (gOutOfDate > 0) {
+        --gOutOfDate;
+        return VK_ERROR_OUT_OF_DATE_KHR;
+    }
+    return gRealAcquire(d, s, t, sem, f, i);
+}
+VKAPI_ATTR VkResult VKAPI_CALL createOrFail(VkDevice d, const VkSwapchainCreateInfoKHR* c, const VkAllocationCallbacks* a, VkSwapchainKHR* s) {
+    if (gFailSwapchains > 0) {
+        --gFailSwapchains;
+        *s = VK_NULL_HANDLE;
+        return VK_ERROR_INITIALIZATION_FAILED;
+    }
+    return gRealCreateSwapchain(d, c, a, s);
+}
+void tamper(Gpu& gpu) {
+    gRealSubmit = std::exchange(gpu.vk.QueueSubmit, submitOrLose);
+    gRealAcquire = std::exchange(gpu.vk.AcquireNextImageKHR, acquireOrRefuse);
+    gRealCreateSwapchain = std::exchange(gpu.vk.CreateSwapchainKHR, createOrFail);
+}
+}  // namespace
+
+TEST(loop_rebuilds_a_lost_device) {
+    Fixture f(tamper);
+    f.loop->setWindow(std::make_shared<FakeWindow>());
+    f.loop->submit(f.frame());
+    REQUIRE(f.waitForShown(1));
+    for (int round = 0; round < 3; ++round) {
+        gLoseDeviceIn = 0;
+        const std::size_t before = f.shownCount();
+        for (int i = 0; i < 200 && f.shownCount() < before + 3; ++i) {
+            f.loop->submit(f.frame());
+            std::this_thread::sleep_for(5ms);
+        }
+        CHECK(f.shownCount() >= before + 3);
+    }
+    const RenderStats s = f.loop->stats();
+    CHECK_EQ(s.recoveries, 3);
+    CHECK_EQ(f.gpusCreated.load(), 4);
+    CHECK(!s.failed);
+    CHECK(s.lastError.find("VK_ERROR_DEVICE_LOST") != std::string::npos);
+}
+
+TEST(loop_replaces_an_outdated_swapchain_without_losing_the_frame) {
+    NoValidationErrors guard;
+    Fixture f(tamper);
+    f.loop->setWindow(std::make_shared<FakeWindow>());
+    f.loop->submit(f.frame());
+    REQUIRE(f.waitForShown(1));
+    gOutOfDate = 2;
+    f.loop->submit(f.frame());
+    REQUIRE(f.waitForShown(2));
+    CHECK_EQ(f.last().sequence, 2u);
+    CHECK_EQ(f.loop->stats().recoveries, 0);
+    gOutOfDate = 5;  // More than one frame's worth of attempts: it must come back to it by itself.
+    f.loop->submit(f.frame());
+    REQUIRE(f.waitForShown(3));
+    CHECK_EQ(f.last().sequence, 3u);
+}
+
+TEST(loop_retries_a_window_that_is_not_ready) {
+    Fixture f;
+    auto window = std::make_shared<FakeWindow>();
+    window->failures = 3;
+    f.loop->submit(f.frame());  // The only one: a sender of still pictures may never send another.
+    f.loop->setWindow(window);
+    CHECK(f.waitForShown(1));
+    CHECK_EQ(window->creations.load(), 4);
+    CHECK(!f.loop->stats().failed);
+}
+
+TEST(loop_gives_up_on_a_dead_window_and_accepts_a_new_one) {
+    Fixture f;
+    auto dead = std::make_shared<FakeWindow>();
+    dead->failures = 1000;
+    f.loop->setWindow(dead);
+    f.loop->submit(f.frame());
+    CHECK(eventually([&] { return f.loop->stats().failed; }, 10s));
+    const int attempts = dead->creations;
+    std::this_thread::sleep_for(200ms);
+    CHECK_EQ(dead->creations.load(), attempts);  // It really has stopped trying.
+    f.loop->setWindow(std::make_shared<FakeWindow>());
+    f.loop->submit(f.frame());
+    CHECK(f.waitForShown(1));
+    CHECK(!f.loop->stats().failed);
+}
+
+TEST(loop_asks_for_less_when_a_swapchain_cannot_be_made) {
+    Fixture f(tamper);
+    f.loop->setWindow(std::make_shared<FakeWindow>());
+    std::this_thread::sleep_for(50ms);
+    gFailSwapchains = 1;
+    for (int i = 0; i < 100 && f.shownCount() < 1; ++i) {
+        VideoFrame frame = f.frame();
+        frame.color = {Matrix::Bt2020, Transfer::Pq, Primaries::Bt2020};
+        f.loop->submit(std::move(frame));
+        std::this_thread::sleep_for(10ms);
+    }
+    CHECK(f.shownCount() >= 1);
+    CHECK(f.loop->stats().encoding == SurfaceEncoding::Srgb);
+}
+
+TEST(loop_ignores_absurd_frames) {
+    Fixture f;
+    f.loop->setWindow(std::make_shared<FakeWindow>());
+    VideoFrame huge;
+    huge.format = {PixelFormat::UYVY, 16000, 16000, 32000, FieldMode::Progressive};
+    huge.planes = *describePlanes(huge.format);
+    huge.data = nullptr;  // Touching it would crash.
+    f.loop->submit(std::move(huge));
+    std::this_thread::sleep_for(50ms);
+    f.loop->submit(f.frame());
+    CHECK(f.waitForShown(1));
+    CHECK_EQ(f.loop->stats().recoveries, 0);
+}

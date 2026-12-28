@@ -25,6 +25,9 @@ struct Readback {
 class GpuHarness {
 public:
     static GpuHarness& get();
+    ~GpuHarness();
+    GpuHarness(const GpuHarness&) = delete;
+    GpuHarness& operator=(const GpuHarness&) = delete;
 
     lp::Gpu& gpu() { return *gpu_; }
     lp::VideoRenderer& renderer() { return *renderer_; }

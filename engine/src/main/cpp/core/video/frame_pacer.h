@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "core/base/stats.h"
+#include "core/video/video_frame.h"
 
 namespace lp {
 
@@ -17,6 +18,9 @@ namespace lp {
 class FramePacer {
 public:
     explicit FramePacer(double maxDelayMs = 80) : maxDelayNs_(maxDelayMs * 1e6) {}
+
+    /// As below, and also gives the two fields of an interlaced frame their proper spacing.
+    int64_t schedule(const VideoFrame& frame);
 
     /// Returns the local monotonic time at which to show the frame; never earlier than `arrivalNs`.
     /// `intervalNs` is the nominal spacing, or 0 if unknown.
@@ -41,6 +45,8 @@ private:
     int framesSinceUpdate_ = 0;
     double jitterTargetNs_ = 0;
     SampleWindow jitter_;
+    int64_t firstFieldDueNs_ = 0;   ///< Of a field still waiting for its partner, or 0.
+    int64_t firstFieldArrivalNs_ = 0;
 };
 
 }  // namespace lp

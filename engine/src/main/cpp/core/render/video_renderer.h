@@ -3,6 +3,7 @@
 #include <array>
 #include <map>
 #include <memory>
+#include <tuple>
 #include <vector>
 
 #include "core/base/parallel_copy.h"
@@ -33,14 +34,23 @@ public:
         int bits = 8;  ///< Per colour component, for exact rounding.
     };
 
-    /// Copies the frame's samples. The frame itself is no longer needed afterwards.
-    void upload(const VideoFrame& frame);
+    /// Copies the frame's samples. The frame itself is no longer needed afterwards. Returns false, and changes
+    /// nothing, if the frame is larger than the GPU can handle.
+    bool upload(const VideoFrame& frame);
     /// Records everything needed to show the most recent frame.
     void record(VkCommandBuffer cmd, const Target& target, const PictureSettings& settings);
+    /// Records an empty picture: black, or fully transparent if the surface has alpha.
+    void recordBlank(VkCommandBuffer cmd, const Target& target);
 
     bool hasPicture() const { return hasPicture_; }
     /// Forgets the current picture and any history.
     void clear();
+
+    struct Grid {
+        int columns = 1, rows = 1;
+    };
+    /// How the eyes are packed into a frame.
+    static Grid eyeGrid(const VideoFormat& format, StereoLayout layout);
 
     // About the most recent frame.
     const VideoFormat& format() const { return format_; }
@@ -89,7 +99,8 @@ private:
     void prepareAxis(VkCommandBuffer cmd, Axis& axis, int in, int out, int eyes, float sharpness);
     static Attachment intermediate(const GpuImage& image);
 
-    VkRenderPass renderPass(VkFormat format, VkImageLayout finalLayout);
+    VkRenderPass renderPass(VkFormat format, VkImageLayout finalLayout, bool clear = false);
+    VkFramebuffer framebuffer(VkRenderPass pass, const Attachment& to);
     VkPipeline pipeline(const PipelineKey& key);
 
     const Gpu& gpu_;
@@ -100,7 +111,7 @@ private:
     VkDescriptorPool descriptorPool_ = VK_NULL_HANDLE;
     VkShaderModule vertexShader_ = VK_NULL_HANDLE;
     std::array<VkShaderModule, 3> fragmentShaders_{};
-    std::map<std::pair<VkFormat, VkImageLayout>, VkRenderPass> renderPasses_;
+    std::map<std::tuple<VkFormat, VkImageLayout, bool>, VkRenderPass> renderPasses_;
     std::map<PipelineKey, VkPipeline> pipelines_;
 
     std::unique_ptr<HostBuffer> uniforms_;

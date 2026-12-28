@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 #include "core/base/clock.h"
 #include "core/video/video_frame.h"
@@ -25,6 +26,21 @@ void FramePacer::reset() {
     framesSinceUpdate_ = 0;
     lastDueNs_ = 0;
     jitter_.clear();
+    firstFieldDueNs_ = 0;
+}
+
+int64_t FramePacer::schedule(const VideoFrame& frame) {
+    const int64_t interval = frame.intervalNs();
+    // The runtime takes interlaced frames apart and delivers both fields together, and stamps them a whole
+    // frame apart instead of half of one (measured with 6.3.2). So the second field's own times mean nothing:
+    // place it relative to the first.
+    const bool second = frame.format.field == FieldMode::Field1 && firstFieldDueNs_ != 0 &&
+                        frame.arrivalNs - firstFieldArrivalNs_ < interval / 2;
+    if (second) return std::max(std::exchange(firstFieldDueNs_, 0) + interval, frame.arrivalNs);
+    const int64_t due = schedule(frame.timestamp100ns, frame.arrivalNs, interval);
+    firstFieldDueNs_ = frame.format.field == FieldMode::Field0 ? due : 0;
+    firstFieldArrivalNs_ = frame.arrivalNs;
+    return due;
 }
 
 int64_t FramePacer::schedule(int64_t timestamp100ns, int64_t arrivalNs, int64_t intervalNs) {

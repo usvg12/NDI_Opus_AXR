@@ -307,7 +307,7 @@ private:
         const FakeVideoFrame f = video_.front();
         video_.pop_front();
         const auto fourCC = f.fourCC ? static_cast<NDIlib_FourCC_video_type_e>(f.fourCC) : NDIlib_FourCC_video_type_UYVY;
-        const int stride = f.stride ? f.stride : f.width * 2;
+        const int stride = f.stride ? f.stride : static_cast<int>(static_cast<unsigned>(f.width) * 2);  // May wrap: some tests want that.
         const bool sane = f.width > 0 && f.height > 0 && f.width <= 8192 && f.height <= 8192 && stride > 0;
         // Formats with extra planes need more than stride * height; three times is enough for all of them.
         const std::size_t bytes = sane ? static_cast<std::size_t>(stride) * static_cast<std::size_t>(f.height) * 3 : 16;

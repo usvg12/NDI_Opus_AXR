@@ -21,6 +21,7 @@ constexpr uint32_t kScaleFrag[] =
 
 constexpr int kSampledBindings = 4;
 constexpr int kMaxDraws = 12;
+constexpr int64_t kMaxPixels = 8192 * 8192;  // Twice 8K. Anything larger is a mistake or an attack.
 constexpr VkDeviceSize kRowAlignment = 256;  // The most any implementation may prefer for buffer-to-image copies.
 
 VkFormat formatOf(PlaneTexel texel) {
@@ -107,7 +108,12 @@ void VideoRenderer::clear() {
 // ---------------------------------------------------------------------------------------------------------
 // Upload
 
-void VideoRenderer::upload(const VideoFrame& frame) {
+bool VideoRenderer::upload(const VideoFrame& frame) {
+    const auto limit = static_cast<int>(gpu_.properties.limits.maxImageDimension2D);
+    if (frame.format.width > limit || frame.format.pictureHeight() > limit ||
+        static_cast<int64_t>(frame.format.width) * frame.format.pictureHeight() > kMaxPixels) {
+        return false;
+    }
     // Anything still pending has been superseded, except that interlaced video needs every field.
     if (!frame.format.isField() && frame.format.field != FieldMode::Interleaved) {
         pending_.clear();
@@ -120,6 +126,7 @@ void VideoRenderer::upload(const VideoFrame& frame) {
         stageField(frame, frame.format.field, false);
     }
     hasPicture_ = true;
+    return true;
 }
 
 void VideoRenderer::stageField(const VideoFrame& frame, FieldMode field, bool everyOtherLine) {
@@ -216,6 +223,27 @@ VideoRenderer::Attachment VideoRenderer::intermediate(const GpuImage& image) {
     return {image.view(), image.format(), image.extent(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
 }
 
+VideoRenderer::Grid VideoRenderer::eyeGrid(const VideoFormat& format, StereoLayout layout) {
+    return {layout == StereoLayout::SideBySide && format.width >= 4 ? 2 : 1,
+            layout == StereoLayout::TopBottom && format.pictureHeight() >= 4 ? 2 : 1};
+}
+
+void VideoRenderer::recordBlank(VkCommandBuffer cmd, const Target& target) {
+    beginRecording();
+    const Attachment surface{target.view, target.format, target.extent, target.finalLayout};
+    const VkRenderPass pass = renderPass(target.format, target.finalLayout, true);
+    VkClearValue clear{};
+    clear.color.float32[3] = target.format == VK_FORMAT_A2B10G10R10_UNORM_PACK32 ? 1.0f : 0.0f;
+    VkRenderPassBeginInfo begin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+    begin.renderPass = pass;
+    begin.framebuffer = framebuffer(pass, surface);
+    begin.renderArea.extent = target.extent;
+    begin.clearValueCount = 1;
+    begin.pClearValues = &clear;
+    gpu_.vk.CmdBeginRenderPass(cmd, &begin, VK_SUBPASS_CONTENTS_INLINE);
+    gpu_.vk.CmdEndRenderPass(cmd);
+}
+
 void VideoRenderer::record(VkCommandBuffer cmd, const Target& target, const PictureSettings& settings) {
     beginRecording();
     const Attachment surface{target.view, target.format, target.extent, target.finalLayout};
@@ -225,8 +253,7 @@ void VideoRenderer::record(VkCommandBuffer cmd, const Target& target, const Pict
     const int width = format_.width, height = format_.height;
     const int pictureHeight = format_.pictureHeight();
     const bool interlaced = format_.isField();
-    const int columns = settings.layout == StereoLayout::SideBySide && width >= 4 ? 2 : 1;
-    const int rows = settings.layout == StereoLayout::TopBottom && pictureHeight >= 4 ? 2 : 1;
+    const auto [columns, rows] = eyeGrid(format_, settings.layout);
     params.picture[0] = width;
     params.picture[1] = height;
     params.picture[2] = columns == 2 ? width / 2 : 0;
@@ -395,19 +422,9 @@ void VideoRenderer::draw(VkCommandBuffer cmd, Shader shader, const std::array<in
     vk.UpdateDescriptorSets(gpu_.device, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
 
     const VkRenderPass pass = renderPass(to.format, to.finalLayout);
-    VkFramebufferCreateInfo framebuffer{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
-    framebuffer.renderPass = pass;
-    framebuffer.attachmentCount = 1;
-    framebuffer.pAttachments = &to.view;
-    framebuffer.width = to.extent.width;
-    framebuffer.height = to.extent.height;
-    framebuffer.layers = 1;
-    framebuffers_.push_back(VK_NULL_HANDLE);
-    vkCheck(vk.CreateFramebuffer(gpu_.device, &framebuffer, nullptr, &framebuffers_.back()), "vkCreateFramebuffer");
-
     VkRenderPassBeginInfo begin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     begin.renderPass = pass;
-    begin.framebuffer = framebuffers_.back();
+    begin.framebuffer = framebuffer(pass, to);
     begin.renderArea.extent = to.extent;
     const VkPipeline program = pipeline({shader, constants, pass});
     vk.CmdBeginRenderPass(cmd, &begin, VK_SUBPASS_CONTENTS_INLINE);
@@ -422,14 +439,28 @@ void VideoRenderer::draw(VkCommandBuffer cmd, Shader shader, const std::array<in
     ++passCount_;
 }
 
-VkRenderPass VideoRenderer::renderPass(VkFormat format, VkImageLayout finalLayout) {
-    VkRenderPass& pass = renderPasses_[{format, finalLayout}];
+VkFramebuffer VideoRenderer::framebuffer(VkRenderPass pass, const Attachment& to) {
+    VkFramebufferCreateInfo info{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+    info.renderPass = pass;
+    info.attachmentCount = 1;
+    info.pAttachments = &to.view;
+    info.width = to.extent.width;
+    info.height = to.extent.height;
+    info.layers = 1;
+    framebuffers_.push_back(VK_NULL_HANDLE);
+    vkCheck(gpu_.vk.CreateFramebuffer(gpu_.device, &info, nullptr, &framebuffers_.back()), "vkCreateFramebuffer");
+    return framebuffers_.back();
+}
+
+VkRenderPass VideoRenderer::renderPass(VkFormat format, VkImageLayout finalLayout, bool clear) {
+    VkRenderPass& pass = renderPasses_[{format, finalLayout, clear}];
     if (pass) return pass;
     const bool external = finalLayout != VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     VkAttachmentDescription attachment{};
     attachment.format = format;
     attachment.samples = VK_SAMPLE_COUNT_1_BIT;
-    attachment.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;  // Every pixel is about to be drawn.
+    // Normally every pixel is about to be drawn, so what was there before does not matter.
+    attachment.loadOp = clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;

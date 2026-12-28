@@ -7,8 +7,8 @@ namespace lptest {
 using namespace lp;
 
 GpuHarness& GpuHarness::get() {
-    static GpuHarness* instance = new GpuHarness;  // Left alive: some drivers dislike being torn down at exit.
-    return *instance;
+    static GpuHarness instance;
+    return instance;
 }
 
 GpuHarness::GpuHarness() {
@@ -32,6 +32,12 @@ GpuHarness::GpuHarness() {
     VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
     vkCheck(vk.CreateFence(gpu_->device, &fence, nullptr, &fence_), "vkCreateFence");
     reset();
+}
+
+GpuHarness::~GpuHarness() {
+    renderer_.reset();
+    gpu_->vk.DestroyFence(gpu_->device, fence_, nullptr);
+    gpu_->vk.DestroyCommandPool(gpu_->device, pool_, nullptr);
 }
 
 void GpuHarness::reset() {

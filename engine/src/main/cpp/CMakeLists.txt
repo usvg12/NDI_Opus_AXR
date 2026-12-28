@@ -63,6 +63,10 @@ add_library(lp_core STATIC
   core/base/log.cpp
   core/base/parallel_copy.cpp
   core/base/worker.cpp
+  core/engine/engine.cpp
+  core/engine/player.cpp
+  core/engine/reception_monitor.cpp
+  core/engine/viewer.cpp
   core/ndi/finder.cpp
   core/ndi/ndi_config.cpp
   core/ndi/ndi_receiver.cpp
@@ -70,7 +74,10 @@ add_library(lp_core STATIC
   core/ndi/xml_scan.cpp
   core/render/color_plan.cpp
   core/render/gpu.cpp
+  core/render/output_sizer.cpp
+  core/render/render_loop.cpp
   core/render/scaler.cpp
+  core/render/surface_target.cpp
   core/render/video_renderer.cpp
   core/render/vk_api.cpp
   core/video/color.cpp
