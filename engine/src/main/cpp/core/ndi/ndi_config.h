@@ -8,7 +8,7 @@ namespace lp {
 struct NdiNetworkConfig {
     std::string extraIps;          ///< Comma-separated machines to query directly, for networks without mDNS.
     std::string discoveryServers;  ///< Comma-separated NDI Discovery Server addresses.
-    std::string groups;            ///< Comma-separated receive groups; empty means the public group.
+    std::string groups;            ///< Comma-separated receive groups, such as "cameras,studio 1"; empty means the public group.
 
     /// Off by default. Access points send multicast at a low basic rate without acknowledgements, so it is the
     /// wrong transport for a headset; switching it off makes the sender fall back to unicast.
@@ -19,6 +19,10 @@ struct NdiNetworkConfig {
 
 /// Removes anything that is not part of a host list (spaces, empty entries, control characters).
 std::string normalizeHostList(const std::string& text);
+
+/// The same for names, which may have spaces in them but not around them: the runtime takes "studio 1 " for another
+/// group than "studio 1".
+std::string normalizeGroupList(const std::string& text);
 
 std::string toNdiConfigJson(const NdiNetworkConfig& config);
 

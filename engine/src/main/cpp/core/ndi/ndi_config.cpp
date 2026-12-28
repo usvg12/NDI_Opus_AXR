@@ -3,6 +3,7 @@
 #include <sys/stat.h>
 
 #include <cerrno>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -39,6 +40,25 @@ std::string normalizeHostList(const std::string& text) {
     return out;
 }
 
+std::string normalizeGroupList(const std::string& text) {
+    std::string out;
+    std::string entry;
+    const auto flush = [&] {
+        const std::size_t first = entry.find_first_not_of(' ');
+        if (first != std::string::npos) {
+            if (!out.empty()) out += ',';
+            out += entry.substr(first, entry.find_last_not_of(' ') - first + 1);
+        }
+        entry.clear();
+    };
+    for (char c : text) {
+        if (c == ',' || c == '\n' || c == '\r') flush();
+        else entry += c == '\t' ? ' ' : c;
+    }
+    flush();
+    return out;
+}
+
 std::string toNdiConfigJson(const NdiNetworkConfig& config) {
     JsonWriter json;
     json.beginObject().key("ndi").beginObject();
@@ -46,8 +66,8 @@ std::string toNdiConfigJson(const NdiNetworkConfig& config) {
     json.field("ips", normalizeHostList(config.extraIps));
     json.field("discovery", normalizeHostList(config.discoveryServers));
     json.endObject();
-    if (!config.groups.empty()) {
-        json.key("groups").beginObject().field("recv", config.groups).endObject();
+    if (const std::string groups = normalizeGroupList(config.groups); !groups.empty()) {
+        json.key("groups").beginObject().field("recv", groups).endObject();
     }
     json.key("multicast").beginObject().key("recv").beginObject();
     json.field("enable", config.allowMulticast);

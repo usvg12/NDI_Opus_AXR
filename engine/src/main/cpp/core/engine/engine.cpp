@@ -68,7 +68,7 @@ void Engine::startFinder() {
     if (!current || !discovering_) return;
     Finder::Options options;
     options.showLocalSources = network_.showLocalSources;
-    options.groups = normalizeHostList(network_.ndi.groups);
+    options.groups = normalizeGroupList(network_.ndi.groups);
     options.extraIps = normalizeHostList(network_.ndi.extraIps);
     finder_ = std::make_unique<Finder>(current, options, [this](const std::vector<NdiSource>& found) {
         {

@@ -87,10 +87,16 @@ TEST(host_lists_are_normalised) {
     CHECK_EQ(normalizeHostList("\"}{"), std::string(""));
 }
 
+TEST(groups_may_have_spaces_in_their_names) {
+    CHECK_EQ(normalizeGroupList("cameras,studio 1,10am show"), std::string("cameras,studio 1,10am show"));  // NDI's own example.
+    CHECK_EQ(normalizeGroupList("  cameras , studio 1\t,\r\n,Küche\n"), std::string("cameras,studio 1,Küche"));
+    CHECK_EQ(normalizeGroupList(" , ,\n"), std::string(""));
+}
+
 TEST(ndi_config_disables_multicast_by_default) {
     NdiNetworkConfig c;
     c.discoveryServers = "10.1.1.1";
-    c.groups = "Stage \"A\"";
+    c.groups = "Stage \"A\" , ";
     CHECK_EQ(toNdiConfigJson(c),
              std::string(R"({"ndi":{"networks":{"ips":"","discovery":"10.1.1.1"},"groups":{"recv":"Stage \"A\""},)"
                          R"("multicast":{"recv":{"enable":false}}}})"));

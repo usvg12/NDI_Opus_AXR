@@ -23,7 +23,7 @@ inline std::string realRuntimePath() {
 /// The sending half of the NDI API, which the engine itself has no use for.
 class NdiSender {
 public:
-    explicit NdiSender(const std::string& channel, bool clockVideo = false) {
+    explicit NdiSender(const std::string& channel, bool clockVideo = false, const char* groups = nullptr) {
         void* lib = dlopen(realRuntimePath().c_str(), RTLD_NOW);
         REQUIRE(lib != nullptr);
 #define LP_SYMBOL(name) name##_ = reinterpret_cast<decltype(name##_)>(dlsym(lib, "NDIlib_" #name)); REQUIRE(name##_ != nullptr)
@@ -42,6 +42,7 @@ public:
         const std::string unique = channel + "-" + std::to_string(getpid());  // Names must be unique on the machine.
         NDIlib_send_create_t settings;
         settings.p_ndi_name = unique.c_str();
+        settings.p_groups = groups;
         settings.clock_video = clockVideo;
         settings.clock_audio = false;
         instance_ = send_create_(&settings);

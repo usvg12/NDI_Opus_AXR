@@ -10,6 +10,7 @@
 
 #include "core/base/clock.h"
 #include "core/ndi/finder.h"
+#include "core/ndi/ndi_config.h"
 #include "core/ndi/ndi_receiver.h"
 #include "core/video/test_pattern.h"
 #include "tests/ndi_sender.h"
@@ -99,6 +100,29 @@ TEST(real_discovery_finds_a_local_sender) {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
     CHECK(found);
+}
+
+TEST(real_discovery_knows_groups) {
+    auto rt = runtime();
+    NdiSender sender("groups", false, "studio 1");
+    const auto finds = [&](const std::string& typed, int64_t patienceNs) {
+        Finder::Options options;
+        options.showLocalSources = true;
+        options.groups = normalizeGroupList(typed);
+        Finder finder(rt, options, [](const auto&) {});
+        const int64_t start = nowNs();
+        while (nowNs() - start < patienceNs) {
+            for (const NdiSource& s : finder.current()) {
+                if (s.name == sender.name) return true;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        return false;
+    };
+    CHECK(finds("studio 1", 8 * kNsPerSec));
+    CHECK(finds(" cameras , Studio 1 ,", 8 * kNsPerSec));
+    CHECK(!finds("cameras", 2 * kNsPerSec));
+    CHECK(!finds("", 2 * kNsPerSec));
 }
 
 TEST(real_video_arrives_in_the_expected_layouts) {
