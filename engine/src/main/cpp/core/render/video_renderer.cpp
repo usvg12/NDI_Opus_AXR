@@ -48,7 +48,7 @@ VkShaderModule createShader(const Gpu& gpu, const uint32_t* code, std::size_t by
 
 }  // namespace
 
-VideoRenderer::VideoRenderer(const Gpu& gpu) : gpu_(gpu), copier_(2) {
+VideoRenderer::VideoRenderer(const Gpu& gpu) : VideoRenderer(gpu, Empty{}) {
     const VkApi& vk = gpu.vk;
     std::array<VkDescriptorSetLayoutBinding, kSampledBindings + 1> bindings{};
     for (uint32_t i = 0; i <= kSampledBindings; ++i) {
@@ -103,6 +103,12 @@ void VideoRenderer::clear() {
     pending_.clear();
     stagingUsed_ = 0;
     fieldHistory_ = 0;
+    // Hundreds of megabytes for a large picture, and the next one may be small or a long time coming.
+    staging_.reset();
+    for (auto& image : planeImages_) image.reset();
+    for (auto& image : pictures_) image.reset();
+    progressive_.reset();
+    halfScaled_.reset();
 }
 
 // ---------------------------------------------------------------------------------------------------------

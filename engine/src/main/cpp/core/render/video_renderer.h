@@ -43,7 +43,7 @@ public:
     void recordBlank(VkCommandBuffer cmd, const Target& target);
 
     bool hasPicture() const { return hasPicture_; }
-    /// Forgets the current picture and any history.
+    /// Forgets the current picture and any history, and gives back the memory they took.
     void clear();
 
     struct Grid {
@@ -62,6 +62,10 @@ public:
     std::size_t pipelineCount() const { return pipelines_.size(); }
 
 private:
+    /// Makes nothing yet. From there on the destructor clears up whatever there is, however far the rest gets.
+    struct Empty {};
+    VideoRenderer(const Gpu& gpu, Empty) : gpu_(gpu), copier_(2) {}
+
     enum class Shader : uint8_t { Unpack, Deinterlace, Scale };
 
     struct PendingUpload {

@@ -11,6 +11,7 @@
 #include <random>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -585,6 +586,77 @@ TEST(loop_rebuilds_a_lost_device) {
     CHECK_EQ(f.gpusUsed.load(), 4);
     CHECK(!s.failed);
     CHECK(s.lastError.find("VK_ERROR_DEVICE_LOST") != std::string::npos);
+}
+
+namespace {
+
+/// When this many more things have been made, the next one fails. Never, if it is negative.
+std::atomic<int> gMakeBeforeFailing{-1};
+
+/// Stands in for a function that makes something.
+template <auto kFunction, class F>
+struct Maker;
+template <auto kFunction, class... Args>
+struct Maker<kFunction, VkResult(VKAPI_PTR*)(Args...)> {
+    static inline std::atomic<VkResult(VKAPI_PTR*)(Args...)> genuine{nullptr};
+    static VKAPI_ATTR VkResult VKAPI_CALL make(Args... args) {
+        if (gMakeBeforeFailing >= 0 && gMakeBeforeFailing-- == 0) return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+        return genuine.load()(args...);
+    }
+};
+template <auto kFunction>
+void maySometimesFail(VkApi& vk) {
+    using M = Maker<kFunction, std::remove_reference_t<decltype(vk.*kFunction)>>;
+    if (vk.*kFunction != M::make) M::genuine = std::exchange(vk.*kFunction, M::make);
+}
+
+}  // namespace
+
+TEST(loop_recovers_whatever_cannot_be_made) {
+    NoValidationErrors guard;  // They would also tell if anything were left behind.
+    int things = 0;
+    for (int shownBefore = 0; shownBefore < 2; ++things) {
+        std::atomic<int> shownWhenItFailed{-1};
+        Fixture* fixture = nullptr;
+        Fixture f([&](Gpu& gpu) {
+            if (fixture->gpusUsed == 2) shownWhenItFailed = static_cast<int>(fixture->shownCount());
+            maySometimesFail<&VkApi::AllocateMemory>(gpu.vk);
+            maySometimesFail<&VkApi::MapMemory>(gpu.vk);
+            maySometimesFail<&VkApi::CreateBuffer>(gpu.vk);
+            maySometimesFail<&VkApi::BindBufferMemory>(gpu.vk);
+            maySometimesFail<&VkApi::CreateImage>(gpu.vk);
+            maySometimesFail<&VkApi::BindImageMemory>(gpu.vk);
+            maySometimesFail<&VkApi::CreateImageView>(gpu.vk);
+            maySometimesFail<&VkApi::CreateShaderModule>(gpu.vk);
+            maySometimesFail<&VkApi::CreateGraphicsPipelines>(gpu.vk);
+            maySometimesFail<&VkApi::CreatePipelineLayout>(gpu.vk);
+            maySometimesFail<&VkApi::CreateDescriptorSetLayout>(gpu.vk);
+            maySometimesFail<&VkApi::CreateDescriptorPool>(gpu.vk);
+            maySometimesFail<&VkApi::AllocateDescriptorSets>(gpu.vk);
+            maySometimesFail<&VkApi::CreateRenderPass>(gpu.vk);
+            maySometimesFail<&VkApi::CreateFramebuffer>(gpu.vk);
+            maySometimesFail<&VkApi::CreateCommandPool>(gpu.vk);
+            maySometimesFail<&VkApi::AllocateCommandBuffers>(gpu.vk);
+            maySometimesFail<&VkApi::CreateFence>(gpu.vk);
+            maySometimesFail<&VkApi::CreateSemaphore>(gpu.vk);
+            maySometimesFail<&VkApi::CreateQueryPool>(gpu.vk);
+            maySometimesFail<&VkApi::CreateSwapchainKHR>(gpu.vk);
+        });
+        fixture = &f;
+        gMakeBeforeFailing = things;
+        f.loop->setWindow(std::make_shared<FakeWindow>());
+        f.loop->setViewSize({200, 100});
+        CHECK(eventually([&] {
+            f.loop->submit(f.frame());
+            shownBefore = shownWhenItFailed;
+            return shownBefore >= 0 && f.shownCount() >= static_cast<std::size_t>(shownBefore) + 2;
+        }, 30s));
+        CHECK_EQ(f.loop->stats().recoveries, 1);
+        f.loop.reset();
+        CHECK_EQ(f.framesHeld.load(), 0);
+    }
+    gMakeBeforeFailing = -1;
+    CHECK(things > 40);
 }
 
 TEST(loop_replaces_an_outdated_swapchain_without_losing_the_frame) {

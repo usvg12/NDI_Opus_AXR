@@ -2,8 +2,11 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <map>
 #include <numeric>
 #include <random>
+#include <utility>
+#include <vector>
 
 #include "core/base/parallel_copy.h"
 #include "core/render/scaler.h"
@@ -697,6 +700,56 @@ TEST(source_format_may_change_at_any_time) {
         CHECK_EQ(r.pixels.size(), static_cast<std::size_t>(outW * outH));
         if (rng() % 7 == 0) h.renderer().clear();
     }
+}
+
+namespace {
+std::map<VkDeviceMemory, VkDeviceSize> gMemory;
+PFN_vkAllocateMemory gRealAllocate;
+PFN_vkFreeMemory gRealFree;
+
+VKAPI_ATTR VkResult VKAPI_CALL allocateAndCount(VkDevice device, const VkMemoryAllocateInfo* info, const VkAllocationCallbacks* a, VkDeviceMemory* memory) {
+    const VkResult result = gRealAllocate(device, info, a, memory);
+    if (result == VK_SUCCESS) gMemory[*memory] = info->allocationSize;
+    return result;
+}
+VKAPI_ATTR void VKAPI_CALL freeAndCount(VkDevice device, VkDeviceMemory memory, const VkAllocationCallbacks* a) {
+    gMemory.erase(memory);
+    gRealFree(device, memory, a);
+}
+}  // namespace
+
+TEST(clearing_gives_the_memory_back) {
+    NoValidationErrors guard;
+    GpuHarness& h = GpuHarness::get();
+    VkApi& vk = h.gpu().vk;
+    gRealAllocate = std::exchange(vk.AllocateMemory, allocateAndCount);
+    gRealFree = std::exchange(vk.FreeMemory, freeAndCount);
+    const auto inUse = [] {
+        VkDeviceSize sum = 0;
+        for (const auto& [memory, size] : gMemory) sum += size;
+        return static_cast<double>(sum) / (1 << 20);
+    };
+    for (const FieldMode field : {FieldMode::Progressive, FieldMode::Interleaved}) {
+        h.reset();
+        TestFrame f = TestFrame::make(PixelFormat::P216, 1920, 1080, 0, field);
+        for (int y = 0; y < 1080; ++y) for (int x = 0; x < 1920; ++x) f.setYcc(x, y, 256 * (40 + y / 8), 32768, 32768);
+        const Readback before = h.show(f.frame, {640, 360}, plain());
+        CHECK(inUse() > 16);
+        h.renderer().clear();
+        CHECK(!h.renderer().hasPicture());
+        CHECK(inUse() < 1);
+        // It makes no difference to the pictures that follow, whatever their size.
+        const Readback after = h.show(f.frame, {640, 360}, plain());
+        CHECK(before.pixels == after.pixels);
+        h.renderer().clear();
+        h.renderer().clear();
+        const Readback small = h.show(TestFrame::make(PixelFormat::UYVY, 16, 16).frame, {16, 16}, plain());
+        CHECK_EQ(small.pixels.size(), 256u);
+        CHECK(inUse() < 1);
+    }
+    h.reset();
+    vk.AllocateMemory = gRealAllocate;
+    vk.FreeMemory = gRealFree;
 }
 
 TEST(built_in_patterns_render) {
