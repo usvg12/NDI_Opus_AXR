@@ -249,18 +249,20 @@ double AudioPipeline::targetMs() const {
     return marginMs() + static_cast<double>(extraDelayMs_.load(std::memory_order_relaxed));
 }
 
-void AudioPipeline::restart() {
+void AudioPipeline::dropBacklog() {
     ring_->consume(ring_->readable());
     playing_ = false;
     position_ = active_ ? active_->history() : 0;
-    correction_ = correctionTarget_ = 0;
     pendingSkip_ = 0;
-    levelKnown_ = false;
+    startDelay_ = -1;
+    gapFrames_ = -1;
+}
+
+void AudioPipeline::restart() {
+    dropBacklog();
     drift_ = 0;
     jitterMs_ = kInitialJitterMs;
     calmSeconds_ = 0;
-    startDelay_ = -1;
-    gapFrames_ = -1;
 }
 
 void AudioPipeline::adoptPending() {

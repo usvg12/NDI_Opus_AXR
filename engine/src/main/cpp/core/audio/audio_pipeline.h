@@ -56,6 +56,10 @@ public:
     /// Fills `frames` interleaved stereo frames, with silence where there is nothing to play.
     void render(float* out, int frames);
 
+    /// Forgets the sound that has piled up while nobody was calling render(), but nothing that has been learned
+    /// about the network. For the thread that calls render().
+    void dropBacklog();
+
     /// Drops buffered audio, for example when the source changes. Callable from any thread.
     void flush() {
         loudnessReset_.store(true, std::memory_order_release);

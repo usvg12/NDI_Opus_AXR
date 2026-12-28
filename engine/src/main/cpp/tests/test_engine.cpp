@@ -156,6 +156,36 @@ TEST(engine_plays_a_source_from_discovery_to_surface) {
     engine.reset();
 }
 
+TEST(engine_lets_a_new_listener_hear_what_is_going_on_now) {
+    lptest::FakeNdiHarness ndi;
+    ndi.runtime.reset();
+    ndi.fake->setConnected(true);
+    auto engine = Engine::create(testConfig());
+    REQUIRE(engine->start({LP_FAKE_NDI_PATH}, {}) == NdiRuntime::LoadStatus::Ok);
+    auto viewer = engine->createViewer();
+    viewer->player().open({"CAM", "10.0.0.5:5961"});
+    REQUIRE(eventually([&] { return ndi.fake->liveReceivers() == 1; }));
+
+    std::vector<float> out(480 * 2);
+    for (int round = 0; round < 2; ++round) {
+        // Another screen is being listened to, and this one goes on receiving.
+        for (int i = 0; i < 400; ++i) ndi.fake->pushAudio(48000, 2, 480, -0.5f);
+        REQUIRE(eventually([&] { return ndi.fake->pendingAudio() == 0; }));
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        float lowest = 0, highest = 0;
+        for (int i = 0; i < 60; ++i) {
+            ndi.fake->pushAudio(48000, 2, 480, 0.5f);
+            viewer->renderAudio(out.data(), 480);
+            const auto [low, high] = std::minmax_element(out.begin(), out.end());
+            lowest = std::min(lowest, *low);
+            highest = std::max(highest, *high);
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        CHECK(lowest > -0.01f);
+        CHECK(highest > 0.45f);
+    }
+}
+
 TEST(engine_restarts_the_runtime_while_playing) {
     lptest::GpuHarness::get();
     lptest::FakeNdiHarness ndi;

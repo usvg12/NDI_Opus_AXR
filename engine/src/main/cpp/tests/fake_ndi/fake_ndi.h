@@ -64,6 +64,7 @@ public:
     virtual int receiversCreated() const = 0;
     virtual int64_t captureCalls() const = 0;
     virtual int pendingVideo() const = 0;
+    virtual int pendingAudio() const = 0;
     virtual std::vector<std::string> misuse() const = 0;  ///< Descriptions of anything done wrong.
     virtual FakeReceiverSettings lastReceiver() const = 0;
     virtual std::vector<std::string> sentMetadata() const = 0;

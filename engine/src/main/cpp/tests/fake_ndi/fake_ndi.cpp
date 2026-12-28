@@ -154,6 +154,7 @@ public:
     int receiversCreated() const override { return get([&] { return receiversCreated_; }); }
     int64_t captureCalls() const override { return get([&] { return captureCalls_; }); }
     int pendingVideo() const override { return get([&] { return static_cast<int>(video_.size()); }); }
+    int pendingAudio() const override { return get([&] { return static_cast<int>(audio_.size()); }); }
     std::vector<std::string> misuse() const override { return get([&] { return misuse_; }); }
     FakeReceiverSettings lastReceiver() const override { return get([&] { return last_; }); }
     std::vector<std::string> sentMetadata() const override { return get([&] { return sent_; }); }

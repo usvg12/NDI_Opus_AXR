@@ -245,6 +245,31 @@ TEST(audio_skips_ahead_after_a_long_stall) {
     CHECK_EQ(s.silentCallbacks(6), 0);
 }
 
+TEST(audio_starts_with_the_present_after_nobody_has_listened) {
+    AudioPipeline p(48000);
+    const std::vector<float> before = constantChannels({-0.5f, -0.5f}), now = constantChannels({0.5f, 0.5f});
+    std::vector<float> out(480 * 2);
+    // Once while it has been playing before, and once from the start. Far more than there is room for.
+    for (int round = 0; round < 2; ++round) {
+        for (int i = 0; i < 1000; ++i) p.push(blockOf(before, 2));
+        p.dropBacklog();
+        float lowest = 0, highest = 0;
+        int silent = 0;
+        for (int i = 0; i < 100; ++i) {
+            p.push(blockOf(now, 2));
+            p.render(out.data(), 480);
+            const auto [low, high] = std::minmax_element(out.begin(), out.end());
+            lowest = std::min(lowest, *low);
+            highest = std::max(highest, *high);
+            silent += *high == 0;
+        }
+        CHECK(lowest > -0.01f);
+        CHECK_NEAR(highest, 0.5, 0.01);
+        CHECK(silent <= 5);  // It takes no longer than any other start.
+        CHECK_EQ(p.stats().underruns, int64_t{0});
+    }
+}
+
 TEST(audio_pause_in_the_source_is_not_an_underrun) {
     AudioPipeline p(48000);
     const std::vector<float> planar = constantChannels({0.1f, 0.1f});

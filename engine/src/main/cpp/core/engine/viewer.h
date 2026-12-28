@@ -27,7 +27,8 @@ public:
     AudioPipeline& audio() { return audio_; }
 
     /// Fills `frames` interleaved stereo frames. Real-time safe. While one output is being exchanged for another
-    /// both may call this: the second gets silence.
+    /// both may call this: the second gets silence. After a pause it goes on with what arrives then, not with what
+    /// has arrived in the meantime.
     void renderAudio(float* out, int frames);
     /// Has the engine play the sound itself, or null to leave that to somebody else.
     void setAudioSink(std::unique_ptr<AudioSink> sink);
@@ -50,6 +51,7 @@ private:
     std::atomic<int64_t> clearedNs_{0};
     AudioPipeline audio_;
     std::mutex renderingAudio_;
+    int64_t audioRenderedNs_ = 0;  ///< When it was last asked for. Guarded by renderingAudio_.
     std::mutex sinkMutex_;
     std::unique_ptr<AudioSink> sink_;
     std::unique_ptr<RenderLoop> renderer_;
