@@ -10,7 +10,9 @@ android {
     defaultConfig {
         minSdk = 34
         consumerProguardFiles("consumer-rules.pro")
-        externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_shared") } }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Optimized in debug builds too. Without that it could not keep up with the pictures.
+        externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_shared", "-DCMAKE_BUILD_TYPE=RelWithDebInfo") } }
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "4.1.2" } }
@@ -31,6 +33,12 @@ dependencies {
     testImplementation(libs.coroutines.test)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
+
+    // Tests that run on a headset or an emulator.
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.truth)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }
 
 // Unit tests exercise the real engine, built for this computer from the same sources. It needs a C++20

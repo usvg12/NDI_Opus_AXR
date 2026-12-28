@@ -39,7 +39,7 @@ cmake --build build/host && ctest --test-dir build/host --output-on-failure
 |---|---|
 | `test_base` | Statistics, threads, JSON, text conversion |
 | `test_video` | Frame layouts, colour mathematics, pacing, wrong frame rates, recognition of 3D |
-| `test_audio` | Clock drift, jitter, resampling quality, levels, channel choice |
+| `test_audio` | Clock drift, jitter, stalls, packets and outputs of every rhythm, resampling quality, levels, channel choice |
 | `test_ndi` | Loading the library, discovery, receiving, malformed input. With the stand-in, which keeps the books: every frame must be returned once, to the right receiver |
 | `test_player` | Connections that break, sources that move, precision that has to be reduced, cameras that have to stop |
 | `test_render` | Every pixel format, matrix, transfer function and pass against a reference calculated on the processor in double precision |
@@ -84,8 +84,26 @@ LP_NDI_RUNTIME=/path/to/libndi.so.6 ctest --test-dir build/host --output-on-fail
 
 ## On a headset
 
-None of this has been done yet. If something is not as described, *Adjust → Details → Copy a report* has everything needed to
-look into it, and the log has the rest. While the app is running:
+None of this has been done on a real headset yet. Let it test itself first. Connect it with `adb`, wear it, and do not touch
+anything for a few minutes:
+
+```bash
+./gradlew connectedDebugAndroidTest
+```
+
+This compares the colours that the headset's own graphics processor draws with what was sent, checks that it keeps up with
+60 pictures a second in HD and UHD, plays sound both ways, and takes the whole app through every kind of screen, both spaces and
+several interruptions. It uses the built-in pictures, so it needs neither NDI nor a network, and it installs an app of its own
+beside the one you use. The measurements are in the log:
+
+```bash
+adb logcat -d -s DeviceTest
+```
+
+It works on tablets, phones and emulators, too, without what only a headset has. On an emulator, speed is not judged.
+
+Then go through this list. If something is not as described, *Adjust → Details → Copy a report* has everything needed to look
+into it, and the log has the rest. While the app is running:
 
 ```bash
 adb logcat --pid=$(adb shell pidof -s io.github.usvg12.lumaport)

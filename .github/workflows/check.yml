@@ -76,7 +76,8 @@ jobs:
       - name: Check
         run: ./gradlew lintDebug
       - name: Build
-        run: ./gradlew assembleRelease
+        # The tests for a real device as well, so that they are ready when somebody has one.
+        run: ./gradlew assembleRelease assembleDebugAndroidTest
       - name: Keep the app
         uses: actions/upload-artifact@v6
         with:

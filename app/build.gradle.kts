@@ -23,6 +23,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Other libraries support more, but there the app would start without its engine.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
@@ -35,6 +36,8 @@ android {
         }
     }
     buildTypes {
+        // An app of its own, so that trying something out leaves the one in use alone, with its settings and NDI library.
+        debug { applicationIdSuffix = ".debug" }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -87,6 +90,13 @@ dependencies {
     testImplementation(libs.xr.scenecore.testing)
     testImplementation(libs.xr.arcore.testing)
     testImplementation(libs.xr.compose.testing)
+
+    // Tests that run on a headset or an emulator.
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.truth)
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }
 
 // The app's tests run against the real engine, built for this computer.
