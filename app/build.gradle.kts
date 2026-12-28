@@ -103,6 +103,7 @@ dependencies {
 val hostEngine = project(":engine").layout.buildDirectory.dir("host-engine/tests")
 tasks.withType<Test>().configureEach {
     dependsOn(":engine:buildHostEngine")
+    inputs.files(fileTree(hostEngine) { include("*.so") }).withPropertyName("hostEngine").withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("java.library.path", hostEngine.get().asFile.path)
     systemProperty("lp.fakeNdi", hostEngine.get().file("libfake_ndi.so").asFile.path)
     environment("LP_FAKE_NDI_SOURCES", "STUDIO (Camera 1)=10.0.0.5:5961;STUDIO (Camera 2)=10.0.0.5:5962;OB VAN (Rig SBS)=10.0.0.6:5961")

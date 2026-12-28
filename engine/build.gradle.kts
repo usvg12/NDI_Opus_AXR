@@ -65,6 +65,8 @@ val buildHostEngine = tasks.register<Exec>("buildHostEngine") {
 
 tasks.withType<Test>().configureEach {
     dependsOn(buildHostEngine)
+    // Changes in the native code are a reason to run these tests again.
+    inputs.files(fileTree(hostEngineDir) { include("tests/*.so") }).withPropertyName("hostEngine").withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("java.library.path", hostEngineDir.get().dir("tests").asFile.path)
     systemProperty("lp.fakeNdi", hostEngineDir.get().file("tests/libfake_ndi.so").asFile.path)
     environment("LP_FAKE_NDI_SOURCES", "STUDIO (Camera 1)=10.0.0.5:5961;OB VAN (Rig SBS)=10.0.0.6:5961")
