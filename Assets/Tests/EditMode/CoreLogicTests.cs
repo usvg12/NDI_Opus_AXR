@@ -2,6 +2,7 @@
 // Covers selection persistence, reconnect matching, and resolution scaling.
 
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using NUnit.Framework;
 
 namespace NDIViewer.Tests
@@ -354,6 +355,46 @@ namespace NDIViewer.Tests
         public void NeedReallocateEyeTextures_BothDifferentReturnsTrue()
         {
             Assert.IsTrue(CompositionLayerVideoRenderer.NeedReallocateEyeTextures(960, 1080, 1920, 540));
+        }
+    }
+
+    [TestFixture]
+    public class NDINativeDataTests
+    {
+        [Test]
+        public void RecvPerformance_MatchesNativeSize()
+        {
+            // NDIlib_recv_performance_t is three int64 values
+            Assert.AreEqual(24, Marshal.SizeOf<NDIInterop.NDIRecvPerformance>());
+        }
+
+        [Test]
+        public void CopyRowsFlipped_ReversesRows()
+        {
+            byte[] result = CopyRowsFlipped(new byte[] { 1, 2, 3, 4, 5, 6 }, stride: 2, rowBytes: 2, rows: 3);
+            CollectionAssert.AreEqual(new byte[] { 5, 6, 3, 4, 1, 2 }, result);
+        }
+
+        [Test]
+        public void CopyRowsFlipped_DropsStridePadding()
+        {
+            byte[] result = CopyRowsFlipped(new byte[] { 1, 2, 99, 3, 4, 99 }, stride: 3, rowBytes: 2, rows: 2);
+            CollectionAssert.AreEqual(new byte[] { 3, 4, 1, 2 }, result);
+        }
+
+        private static byte[] CopyRowsFlipped(byte[] source, int stride, int rowBytes, int rows)
+        {
+            var destination = new byte[rowBytes * rows];
+            GCHandle handle = GCHandle.Alloc(source, GCHandleType.Pinned);
+            try
+            {
+                NDIInterop.CopyRowsFlipped(handle.AddrOfPinnedObject(), stride, destination, rowBytes, rows);
+            }
+            finally
+            {
+                handle.Free();
+            }
+            return destination;
         }
     }
 }

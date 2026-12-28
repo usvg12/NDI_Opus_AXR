@@ -204,6 +204,10 @@ namespace NDIViewer
                     transform.position = _cameraTransform.position + direction * clampedDist;
                 }
             }
+
+            // Stay where the user let go; otherwise Update() pulls the window back
+            _targetPosition = transform.position;
+            _targetRotation = transform.rotation;
         }
 
         private void Update()

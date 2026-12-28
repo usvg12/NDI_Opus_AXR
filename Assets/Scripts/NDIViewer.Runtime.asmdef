@@ -4,12 +4,14 @@
     "references": [
         "Unity.TextMeshPro",
         "Unity.XR.Interaction.Toolkit",
+        "Unity.XR.CoreUtils",
         "Unity.XR.Management",
         "Unity.InputSystem",
         "Unity.XR.OpenXR",
         "Unity.XR.CompositionLayers",
         "Unity.XR.Hands",
-        "Unity.XR.ARFoundation"
+        "Unity.XR.ARFoundation",
+        "Unity.XR.ARSubsystems"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

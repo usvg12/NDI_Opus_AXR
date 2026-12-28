@@ -10,7 +10,7 @@ This document describes how to verify the NDI XR Viewer works as intended, cover
 | **OBS Studio + NDI plugin** | Send arbitrary video as an NDI source |
 | **ADB** | Deploy APK, read logs, run shell commands |
 | **Samsung Galaxy XR headset** | On-device XR testing |
-| **Unity 6000.0.x** | Editor play-mode testing |
+| **Unity 6000.1.17f1+** | Editor play-mode testing |
 
 ---
 
@@ -118,7 +118,7 @@ Unity -batchmode -quit \
 adb install -r Builds/NDI_XR_Viewer_debug.apk
 
 # Launch
-adb shell am start -n com.ndiviewer.androidxr/.MainActivity
+adb shell am start -n com.ndiviewer.androidxr/com.unity3d.player.UnityPlayerActivity
 ```
 
 ### Monitor Logs

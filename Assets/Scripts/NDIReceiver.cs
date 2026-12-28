@@ -4,6 +4,7 @@
 
 using System;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Threading;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
@@ -13,7 +14,7 @@ namespace NDIViewer
     /// <summary>
     /// Receives NDI video frames from a connected source and updates a Texture2D.
     /// Runs frame capture on a background thread for minimal main-thread impact.
-    /// Uses double-buffering to minimize lock contention between capture and render threads.
+    /// Uses triple-buffering so capture never writes into the buffer being uploaded.
     /// </summary>
     public class NDIReceiver : MonoBehaviour
     {
@@ -59,14 +60,15 @@ namespace NDIViewer
         // Native handles
         private IntPtr _recvInstance = IntPtr.Zero;
         private Thread _captureThread;
-        private volatile bool _capturing;
+        private ManualResetEventSlim _stopCapture;
 
-        // Double-buffered frame transfer: capture thread writes to _backBuffer,
-        // then swaps the reference under a brief lock. Main thread reads _frontBuffer
-        // outside the lock for GPU upload.
+        // Triple-buffered frame transfer: the capture thread fills _backBuffer and swaps
+        // it with _frontBuffer under a brief lock. The main thread swaps _frontBuffer with
+        // _uploadBuffer under the same lock, then uploads to the GPU outside it.
         private readonly object _frameLock = new object();
         private byte[] _backBuffer;      // Capture thread writes here (tightly packed RGBA)
-        private byte[] _frontBuffer;     // Main thread reads from here
+        private byte[] _frontBuffer;     // Latest complete frame
+        private byte[] _uploadBuffer;    // Main thread reads from here
         private int _frameWidth;
         private int _frameHeight;
         private float _frameFps;
@@ -74,11 +76,6 @@ namespace NDIViewer
         private volatile bool _newFrameAvailable;
         private volatile bool _connectionChanged;
         private volatile ConnectionState _pendingState;
-
-        // Stride-stripping scratch buffer (reused, never allocated per-frame
-        // unless dimensions change). Capped to prevent unbounded growth.
-        private byte[] _strideScratch;
-        private const int MaxScratchBufferBytes = 33_177_600; // ~4K RGBA with stride padding (3840*2160*4)
 
         // Performance tracking
         private float _fpsTimer;
@@ -121,7 +118,7 @@ namespace NDIViewer
                     colorFormat = NDIInterop.NDIRecvColorFormat.RGBX_RGBA,
                     bandwidth = NDIInterop.NDIRecvBandwidth.Highest,
                     allowVideoFields = false,
-                    name = System.Runtime.InteropServices.Marshal.StringToHGlobalAnsi(receiverName)
+                    name = Marshal.StringToCoTaskMemUTF8(receiverName)
                 };
 
                 try
@@ -131,8 +128,7 @@ namespace NDIViewer
                 finally
                 {
                     // Free the marshalled string even if RecvCreate throws
-                    if (recvSettings.name != IntPtr.Zero)
-                        System.Runtime.InteropServices.Marshal.FreeHGlobal(recvSettings.name);
+                    Marshal.FreeCoTaskMem(recvSettings.name);
                 }
 
                 if (_recvInstance == IntPtr.Zero)
@@ -142,13 +138,31 @@ namespace NDIViewer
                     return;
                 }
 
-                // Connect to the source
-                var ndiSource = source.NativeSource;
-                NDIInterop.RecvConnect(_recvInstance, ref ndiSource);
+                // Pass our own copies of the strings: the pointers the finder returned
+                // are only valid until its next poll.
+                var ndiSource = new NDIInterop.NDISource
+                {
+                    name = Marshal.StringToCoTaskMemUTF8(source.Name),
+                    urlAddress = string.IsNullOrEmpty(source.Url)
+                        ? IntPtr.Zero
+                        : Marshal.StringToCoTaskMemUTF8(source.Url)
+                };
+                try
+                {
+                    NDIInterop.RecvConnect(_recvInstance, ref ndiSource);
+                }
+                finally
+                {
+                    Marshal.FreeCoTaskMem(ndiSource.name);
+                    Marshal.FreeCoTaskMem(ndiSource.urlAddress);
+                }
 
-                // Start capture thread
-                _capturing = true;
-                _captureThread = new Thread(CaptureLoop)
+                // Start capture thread. It gets its own handle and stop signal so it can
+                // never pick up those of a later connection.
+                IntPtr instance = _recvInstance;
+                var stop = new ManualResetEventSlim(false);
+                _stopCapture = stop;
+                _captureThread = new Thread(() => CaptureLoop(instance, stop))
                 {
                     Name = "NDI_Capture",
                     IsBackground = true,
@@ -170,15 +184,19 @@ namespace NDIViewer
         /// </summary>
         public void Disconnect()
         {
-            _capturing = false;
+            _stopCapture?.Set();
+            _stopCapture = null;
 
-            if (_captureThread != null && _captureThread.IsAlive)
+            bool captureStopped = _captureThread == null || _captureThread.Join(2000);
+            _captureThread = null;
+
+            if (_recvInstance != IntPtr.Zero && !captureStopped)
             {
-                _captureThread.Join(2000);
-                _captureThread = null;
+                // Destroying the receiver under a running capture call would crash the app.
+                Debug.LogError("[NDI Receiver] Capture thread did not stop in time; leaking its receiver.");
+                _recvInstance = IntPtr.Zero;
             }
-
-            if (_recvInstance != IntPtr.Zero)
+            else if (_recvInstance != IntPtr.Zero)
             {
                 try
                 {
@@ -201,9 +219,10 @@ namespace NDIViewer
             {
                 _backBuffer = null;
                 _frontBuffer = null;
-                _strideScratch = null;
+                _uploadBuffer = null;
                 _newFrameAvailable = false;
             }
+            _connectionChanged = false; // Drop any state the old connection had queued
 
             DroppedFrames = 0;
             TotalFrames = 0;
@@ -215,19 +234,19 @@ namespace NDIViewer
             Debug.Log("[NDI Receiver] Disconnected.");
         }
 
-        private void CaptureLoop()
+        private void CaptureLoop(IntPtr instance, ManualResetEventSlim stop)
         {
             bool firstFrame = true;
             int consecutiveErrors = 0;
 
-            while (_capturing)
+            while (!stop.IsSet)
             {
                 try
                 {
                     var videoFrame = new NDIInterop.NDIVideoFrame();
 
                     NDIInterop.NDIFrameType frameType = NDIInterop.RecvCapture(
-                        _recvInstance,
+                        instance,
                         ref videoFrame,
                         IntPtr.Zero,  // No audio capture
                         IntPtr.Zero,  // No metadata capture
@@ -236,20 +255,28 @@ namespace NDIViewer
                     switch (frameType)
                     {
                         case NDIInterop.NDIFrameType.Video:
-                            ProcessVideoFrame(ref videoFrame);
+                            try
+                            {
+                                ProcessVideoFrame(ref videoFrame);
+                            }
+                            finally
+                            {
+                                NDIInterop.RecvFreeVideo(instance, ref videoFrame);
+                            }
                             if (firstFrame)
                             {
                                 firstFrame = false;
                                 _pendingState = ConnectionState.Connected;
                                 _connectionChanged = true;
                             }
-                            NDIInterop.RecvFreeVideo(_recvInstance, ref videoFrame);
                             break;
 
                         case NDIInterop.NDIFrameType.Error:
                             Debug.LogError("[NDI Receiver] Received error frame.");
                             _pendingState = ConnectionState.Error;
                             _connectionChanged = true;
+                            firstFrame = true; // Report Connected again if frames resume
+                            stop.Wait(250);    // Errors return immediately; don't spin
                             break;
 
                         case NDIInterop.NDIFrameType.None:
@@ -262,14 +289,11 @@ namespace NDIViewer
                     }
 
                     // Update performance counters
-                    if (_recvInstance != IntPtr.Zero)
-                    {
-                        var totalPerf = new NDIInterop.NDIRecvPerformance();
-                        var droppedPerf = new NDIInterop.NDIRecvPerformance();
-                        NDIInterop.RecvGetPerformance(_recvInstance, ref totalPerf, ref droppedPerf);
-                        TotalFrames = (int)totalPerf.totalFrames;
-                        DroppedFrames = (int)droppedPerf.droppedFrames;
-                    }
+                    var totalPerf = new NDIInterop.NDIRecvPerformance();
+                    var droppedPerf = new NDIInterop.NDIRecvPerformance();
+                    NDIInterop.RecvGetPerformance(instance, ref totalPerf, ref droppedPerf);
+                    TotalFrames = (int)totalPerf.videoFrames;
+                    DroppedFrames = (int)droppedPerf.videoFrames;
                 }
                 catch (Exception ex)
                 {
@@ -277,7 +301,7 @@ namespace NDIViewer
                     int backoffMs = Math.Min(20 * (1 << Math.Min(consecutiveErrors - 1, 6)), 2000);
                     Debug.LogError($"[NDI Receiver] Capture error (#{consecutiveErrors}, " +
                         $"backoff {backoffMs}ms): {ex.Message}");
-                    Thread.Sleep(backoffMs);
+                    stop.Wait(backoffMs);
                     continue;
                 }
 
@@ -289,7 +313,7 @@ namespace NDIViewer
 
         /// <summary>
         /// Process a video frame on the capture thread.
-        /// Copies pixel data into back buffer (stripping stride padding if needed),
+        /// Copies pixel data into back buffer (bottom-up, without stride padding),
         /// then swaps into front buffer under a brief lock.
         /// </summary>
         private void ProcessVideoFrame(ref NDIInterop.NDIVideoFrame frame)
@@ -339,44 +363,11 @@ namespace NDIViewer
                     $"({tightByteCount} bytes, stride={nativeStride})");
             }
 
-            // Copy frame data, handling stride padding
-            if (nativeStride == tightStride)
-            {
-                // Fast path: no padding, single bulk copy
-                System.Runtime.InteropServices.Marshal.Copy(frame.data, _backBuffer, 0, tightByteCount);
-            }
-            else
-            {
-                // Stride has padding: copy row-by-row, stripping extra bytes.
-                // Use scratch buffer to avoid per-row P/Invoke overhead:
-                // copy entire native buffer then compact in managed code.
+            if (nativeStride != tightStride)
                 StrideFixups++;
-                int nativeByteCount = nativeStride * frame.height;
 
-                if (nativeByteCount > MaxScratchBufferBytes)
-                {
-                    Debug.LogWarning($"[NDI Receiver] Stride scratch buffer request ({nativeByteCount} bytes) " +
-                        $"exceeds cap ({MaxScratchBufferBytes} bytes). Frame skipped.");
-                    return;
-                }
-
-                if (_strideScratch == null || _strideScratch.Length < nativeByteCount)
-                {
-                    _strideScratch = new byte[nativeByteCount];
-                    Debug.Log($"[NDI Receiver] Stride mismatch detected: native={nativeStride}, " +
-                        $"tight={tightStride}. Allocated stride scratch buffer ({nativeByteCount} bytes).");
-                }
-
-                // Single bulk copy from native
-                System.Runtime.InteropServices.Marshal.Copy(frame.data, _strideScratch, 0, nativeByteCount);
-
-                // Strip padding row by row (managed memory, fast)
-                for (int row = 0; row < frame.height; row++)
-                {
-                    Buffer.BlockCopy(_strideScratch, row * nativeStride,
-                                     _backBuffer, row * tightStride, tightStride);
-                }
-            }
+            // Copy row by row: drops stride padding and flips to Unity's bottom-up order
+            NDIInterop.CopyRowsFlipped(frame.data, nativeStride, _backBuffer, tightStride, frame.height);
 
             // Convert BGRA/BGRX → RGBA/RGBX by swapping R and B channels in-place
             if (isBGRA)
@@ -423,13 +414,15 @@ namespace NDIViewer
                 float fps = 0;
                 long ts = 0;
 
-                // Brief lock: snapshot the front buffer reference and metadata,
+                // Brief lock: take ownership of the front buffer and its metadata,
                 // then release. GPU upload happens outside the lock.
                 lock (_frameLock)
                 {
                     if (_frontBuffer != null && _frameWidth > 0 && _frameHeight > 0)
                     {
                         uploadBuffer = _frontBuffer;
+                        _frontBuffer = _uploadBuffer;
+                        _uploadBuffer = uploadBuffer;
                         w = _frameWidth;
                         h = _frameHeight;
                         fps = _frameFps;

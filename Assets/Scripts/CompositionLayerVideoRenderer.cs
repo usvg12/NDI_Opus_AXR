@@ -22,6 +22,7 @@ using UnityEngine.XR;
 using Unity.XR.CompositionLayers;
 using Unity.XR.CompositionLayers.Layers;
 using Unity.XR.CompositionLayers.Extensions;
+using Unity.XR.CompositionLayers.Services;
 #endif
 
 namespace NDIViewer
@@ -296,12 +297,8 @@ namespace NDIViewer
             var shader = Shader.Find("Hidden/NDIViewer/OpaqueBlitCopy");
             if (shader == null)
             {
-                // Shader not in project as a file; create from inline source.
-                // ShaderUtil is editor-only, so at runtime we fall back to a
-                // manual alpha-force approach if the shader isn't pre-compiled.
-                // For runtime, the shader must be included via "Always Included Shaders"
-                // or exist as a .shader asset. As a last resort, fall back to the
-                // default blit (alpha passthrough) and force alpha in the source texture.
+                // The shader lives in Assets/Resources/Shaders so builds always include it.
+                // If it is missing anyway, the caller uses a plain blit.
                 Debug.LogWarning("[CompositionLayer] OpaqueBlitCopy shader not found. " +
                     "Falling back to standard Blit (alpha may be incorrect).");
                 return null;

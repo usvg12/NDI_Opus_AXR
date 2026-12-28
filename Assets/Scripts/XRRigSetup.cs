@@ -3,9 +3,14 @@
 // Aligned with XR Interaction Toolkit 3.4 and Android XR developer guidelines:
 // https://developer.android.com/develop/xr/unity
 
+using Unity.XR.CoreUtils;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.XR;
 using UnityEngine.XR.Interaction.Toolkit;
+using UnityEngine.XR.Interaction.Toolkit.Inputs.Readers;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
+using UnityEngine.XR.Interaction.Toolkit.Interactors.Visuals;
 using UnityEngine.XR.Interaction.Toolkit.UI;
 
 namespace NDIViewer
@@ -124,14 +129,24 @@ namespace NDIViewer
 
         private void SetupHandInteractor(string handName, bool isLeft)
         {
-            // Check if hand interactor already exists
-            var existing = transform.Find(handName);
-            if (existing != null) return;
+            // Tracked poses are relative to the camera offset, not the origin root
+            var origin = GetComponent<XROrigin>();
+            Transform trackingSpace = origin != null && origin.CameraFloorOffsetObject != null
+                ? origin.CameraFloorOffsetObject.transform
+                : transform;
 
+            // Check if hand interactor already exists
+            if (trackingSpace.Find(handName) != null) return;
+
+            string hand = isLeft ? "{LeftHand}" : "{RightHand}";
             var handGO = new GameObject(handName);
-            handGO.transform.SetParent(transform);
-            handGO.transform.localPosition = Vector3.zero;
-            handGO.transform.localRotation = Quaternion.identity;
+            handGO.transform.SetParent(trackingSpace, false);
+
+            // Aim pose: hands via the Hand Interaction Profile, or a motion controller
+            AddPoseTracking(handGO,
+                position: $"<XRController>{hand}/pointerPosition",
+                rotation: $"<XRController>{hand}/pointerRotation",
+                trackingState: $"<XRController>{hand}/trackingState");
 
             // Add ray interactor for distance interaction (UI panels, window grab)
             // On Android XR with Hand Interaction Profile, the ray origin tracks
@@ -139,18 +154,26 @@ namespace NDIViewer
             var rayInteractor = handGO.AddComponent<XRRayInteractor>();
             rayInteractor.maxRaycastDistance = rayMaxDistance;
             rayInteractor.enableUIInteraction = true;
+            rayInteractor.selectInput = CreateSelectInput(hand);
+            rayInteractor.uiPressInput = CreateButton("UI Press",
+                new[] { $"<HandInteraction>{hand}/pointerActivated", $"<XRController>{hand}/{{TriggerButton}}" },
+                new[] { $"<HandInteraction>{hand}/pointerActivateValue", $"<XRController>{hand}/{{Trigger}}" });
 
             // Add direct interactor for close-range grab (pinch gesture)
             var directGO = new GameObject("Direct Interactor");
-            directGO.transform.SetParent(handGO.transform);
-            directGO.transform.localPosition = Vector3.zero;
+            directGO.transform.SetParent(handGO.transform, false);
+            var grabZone = directGO.AddComponent<SphereCollider>(); // XRDirectInteractor needs a trigger
+            grabZone.isTrigger = true;
+            grabZone.radius = 0.1f;
             var directInteractor = directGO.AddComponent<XRDirectInteractor>();
+            directInteractor.selectInput = CreateSelectInput(hand);
 
             // Add line visual for ray
             var lineRenderer = handGO.AddComponent<LineRenderer>();
             lineRenderer.startWidth = 0.005f;
             lineRenderer.endWidth = 0.002f;
-            lineRenderer.material = new Material(Shader.Find("Universal Render Pipeline/Unlit"))
+            // Sprites/Default is always included in builds and works in every render pipeline
+            lineRenderer.material = new Material(Shader.Find("Sprites/Default"))
             {
                 color = new Color(0.4f, 0.7f, 1f, 0.6f)
             };
@@ -159,6 +182,63 @@ namespace NDIViewer
             lineVisual.lineLength = rayMaxDistance;
 
             Debug.Log($"[XR Rig] Created {handName} interactor (Hand Interaction Profile).");
+        }
+
+        /// <summary>Make a camera follow the headset.</summary>
+        public static void AddHeadTracking(GameObject cameraObject)
+        {
+            AddPoseTracking(cameraObject,
+                position: "<XRHMD>/centerEyePosition",
+                rotation: "<XRHMD>/centerEyeRotation",
+                trackingState: "<XRHMD>/trackingState");
+        }
+
+        private static void AddPoseTracking(GameObject target, string position,
+            string rotation, string trackingState)
+        {
+            // The driver enables these actions itself
+            var driver = target.AddComponent<TrackedPoseDriver>();
+            driver.positionInput = new InputActionProperty(CreateValue("Position", "Vector3", position));
+            driver.rotationInput = new InputActionProperty(CreateValue("Rotation", "Quaternion", rotation));
+            driver.trackingStateInput = new InputActionProperty(
+                CreateValue("Tracking State", "Integer", trackingState));
+        }
+
+        private static InputAction CreateValue(string actionName, string controlType, string path)
+        {
+            var action = new InputAction(actionName, InputActionType.Value, expectedControlType: controlType);
+            action.AddBinding(path);
+            return action;
+        }
+
+        /// <summary>Pinch or grasp with a hand, or squeeze a controller's grip.</summary>
+        private static XRInputButtonReader CreateSelectInput(string hand)
+        {
+            return CreateButton("Select",
+                new[]
+                {
+                    $"<HandInteraction>{hand}/pinchTouched",
+                    $"<HandInteraction>{hand}/graspFirm",
+                    $"<XRController>{hand}/{{GripButton}}"
+                },
+                new[]
+                {
+                    $"<HandInteraction>{hand}/pinchValue",
+                    $"<HandInteraction>{hand}/graspValue",
+                    $"<XRController>{hand}/{{Grip}}"
+                });
+        }
+
+        private static XRInputButtonReader CreateButton(string actionName, string[] pressed, string[] value)
+        {
+            // Bindings must exist before the reader is assigned: the interactor enables it then
+            var reader = new XRInputButtonReader(actionName,
+                inputSourceMode: XRInputButtonReader.InputSourceMode.InputAction);
+            foreach (string path in pressed)
+                reader.inputActionPerformed.AddBinding(path);
+            foreach (string path in value)
+                reader.inputActionValue.AddBinding(path);
+            return reader;
         }
     }
 }

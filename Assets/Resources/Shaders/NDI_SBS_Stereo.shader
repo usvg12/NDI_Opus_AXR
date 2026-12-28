@@ -33,7 +33,6 @@ Shader "NDIViewer/SBS_Stereo"
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_instancing
-            #pragma multi_compile _ UNITY_SINGLE_PASS_STEREO STEREO_INSTANCING_ON
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
@@ -82,14 +81,9 @@ Shader "NDIViewer/SBS_Stereo"
                 // SBS Mode: split the texture horizontally for each eye
                 if (_SBSEnabled > 0.5)
                 {
-                    // Determine which eye we're rendering for
-                    // unity_StereoEyeIndex: 0 = left eye, 1 = right eye
-                    #if defined(UNITY_SINGLE_PASS_STEREO) || defined(STEREO_INSTANCING_ON)
-                        int eyeIndex = unity_StereoEyeIndex;
-                    #else
-                        // Fallback: use screen position to determine eye
-                        int eyeIndex = (input.positionCS.x > _ScreenParams.x * 0.5) ? 1 : 0;
-                    #endif
+                    // 0 = left eye, 1 = right eye. Unity defines this in every stereo mode
+                    // (multiview, instanced and multi-pass) and as 0 in mono.
+                    int eyeIndex = unity_StereoEyeIndex;
 
                     // Left eye gets left half (0.0 - 0.5), right eye gets right half (0.5 - 1.0)
                     uv.x = uv.x * 0.5 + eyeIndex * 0.5;
@@ -120,7 +114,7 @@ Shader "NDIViewer/SBS_Stereo"
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #pragma multi_compile _ UNITY_SINGLE_PASS_STEREO
+            #pragma multi_compile_instancing
 
             #include "UnityCG.cginc"
 
@@ -163,12 +157,7 @@ Shader "NDIViewer/SBS_Stereo"
 
                 if (_SBSEnabled > 0.5)
                 {
-                    #if defined(UNITY_SINGLE_PASS_STEREO)
-                        int eyeIndex = unity_StereoEyeIndex;
-                    #else
-                        int eyeIndex = (i.pos.x > _ScreenParams.x * 0.5) ? 1 : 0;
-                    #endif
-
+                    int eyeIndex = unity_StereoEyeIndex;
                     uv.x = uv.x * 0.5 + eyeIndex * 0.5;
                 }
 

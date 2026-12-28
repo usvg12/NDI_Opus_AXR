@@ -4,10 +4,8 @@
   Configured for Samsung Galaxy XR (AndroidXR platform)
   Passthrough / Mixed Reality mode enabled
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.ndiviewer.androidxr"
-    android:versionCode="1"
-    android:versionName="1.0">
+<!-- Package name, version and icon come from Unity's Player Settings -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- Require AndroidXR system feature -->
     <uses-feature android:name="android.hardware.xr.immersive" android:required="true" />
@@ -38,14 +36,13 @@
 
     <application
         android:label="NDI XR Viewer"
-        android:icon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
         android:hasCode="true"
         android:allowBackup="false"
         android:hardwareAccelerated="true"
         android:extractNativeLibs="true"
         android:isGame="false"
-        android:resizableActivity="false">
+        android:resizeableActivity="true">
 
         <!-- XR Application metadata -->
         <meta-data
@@ -81,6 +78,7 @@
             <meta-data
                 android:name="com.android.xr.activity.xr.mode"
                 android:value="XR_IMMERSIVE" />
+            <meta-data android:name="unityplayer.UnityActivity" android:value="true" />
         </activity>
     </application>
 </manifest>
