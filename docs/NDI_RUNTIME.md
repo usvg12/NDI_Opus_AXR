@@ -8,7 +8,7 @@ you add it yourself, once. Without it everything else works, including the built
 1. Download the **NDI SDK for Android** from [ndi.video](https://ndi.video) (*For developers → NDI SDK*). It is free.
    The *Advanced* SDK is a different product; its trial version stops after a few minutes.
 2. In it, find `libndi.so` in the folder for **`arm64-v8a`**. That is the processor of the Galaxy XR and of practically
-   every current Android device. The folder for `x86_64` is for the emulator.
+   every current Android device. For an emulator on a PC you need the one for `x86_64`, if the SDK has it.
 
 Take **6.4 or later** if you can:
 

@@ -38,7 +38,7 @@ cmake --build build/host && ctest --test-dir build/host --output-on-failure
 | Program | What it tests |
 |---|---|
 | `test_base` | Statistics, threads, JSON, text conversion |
-| `test_video` | Frame layouts, colour mathematics, pacing, recognition of 3D |
+| `test_video` | Frame layouts, colour mathematics, pacing, wrong frame rates, recognition of 3D |
 | `test_audio` | Clock drift, jitter, resampling quality, levels, channel choice |
 | `test_ndi` | Loading the library, discovery, receiving, malformed input. With the stand-in, which keeps the books: every frame must be returned once, to the right receiver |
 | `test_player` | Connections that break, sources that move, precision that has to be reduced, cameras that have to stop |

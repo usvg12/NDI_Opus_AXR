@@ -73,6 +73,11 @@ phones and tablets, sizes match exactly.
 time stamps and delays pictures by just as much as the irregularity seen lately, 80 ms at most. The clocks of the two
 machines are never assumed to agree.
 
+**Frame rate.** A sender declares one, but it may be wrong: the NDI library presets 29.97, and programs that do not care send
+whatever they have under this label. `FrameRateCheck` compares the time stamps with the declared rate and, if they do not fit,
+with the usual ones. What it finds is used everywhere: for smooth motion, for the refresh rate that the system is asked for,
+and in what the app says about the source. One that keeps to no rate at all, as a game may, is treated as having none.
+
 ## Colour
 
 What NDI documents and what it does differ, so this was measured with the genuine NDI 6.3.2 library on Linux:
@@ -81,7 +86,7 @@ What NDI documents and what it does differ, so this was measured with the genuin
   In fact the library converts RGB to YCbCr with **Rec. 709 at every resolution**. LumaPort therefore assumes Rec. 709,
   unless the source says otherwise in its `ndi_color_info` metadata or the user knows better.
 - Its own conversion to RGB is imprecise: white comes out as 253 instead of 255, middle grey as 127 instead of 128, and
-  strong colours are a few per cent off. This is one reason to do that conversion here.
+  blue is almost 7 % too weak. This is one reason to do that conversion here.
 - Transparency is full range and not premultiplied.
 - Interlaced sources arrive as two separate half-height fields within less than a millisecond, the second stamped a whole
   frame later. Lines can be padded.
@@ -95,21 +100,27 @@ one.
 ## 3D and panoramas
 
 An explicit choice by the user counts most, then the name of the source ("SBS", "TAB", "VR180", "360"...), then what the
-picture looks like. `StereoDetector` compares the halves of small thumbnails four times a second. Because split-screen
-layouts can fool it, it never switches anything by itself: the app offers 3D, and the user decides.
+picture looks like. For that, `StereoDetector` takes small thumbnails, four or five a second, and looks for the outlines in
+one half of the picture in the other half. Every part of the picture may be shifted by a different amount, because that is
+what depth is. Pictures that cannot tell do not count: dark ones, regular patterns, and halves that are exactly the same,
+which two cameras never deliver but test charts do. Split-screen layouts can still fool it, so it never switches anything by
+itself: the app offers 3D, and the user decides.
 
 Both eyes are in one surface, side by side or on top of each other, and the system shows each eye its half. Swapping the eyes
 is done while drawing. A flat display gets one eye only.
 
 ## Sound
 
-The output pulls sound whenever it needs some, and that call never waits, locks or allocates memory. Everything else serves
-two goals: a buffer as small as the network allows, and no clicks.
+The output pulls sound whenever it needs some, and that call never waits for anything and never allocates memory. Everything
+else serves two goals: a buffer as small as the network allows, and no clicks.
 
 The sender's clock and ours never quite agree, which would drain or fill any buffer in the end.
 `AudioPipeline` notes twice a second how close it came to running dry. From that it estimates the difference between the
 clocks, keeps a safety margin that follows the irregularity actually seen (6 to 120 ms), and plays very slightly faster or
-slower through a high-quality resampler. The correction stays below what can be heard.
+slower through a high-quality resampler: at most 0.6 %, or a tenth of a semitone, and normally far less.
+
+After a pause, while an output is being exchanged for example, sound goes on with what arrives then. What has piled up in the
+meantime is dropped, but not what was learned about the network and the clocks.
 
 There are two ways out. `TrackAudioOutput` plays through an `AudioTrack` that Android XR places at the screen. *Directly*
 uses AAudio, exclusively where the device allows that, with the least delay but without a place in the room.
@@ -144,6 +155,10 @@ covers the same angle. The layout can therefore reason in degrees (`Spots.kt`).
 
 A surface must outlive every use of it by the engine. `setSurface(null)` returns only when the render thread has let go, and
 the app calls it from a modifier's `onDetach`, because Compose effects run only after the entity is gone.
+
+What surrounds the screens is two separate wishes to the system, how much of the room to let through and what to show in its
+place, and each takes effect at once. `Environment.kt` puts them in an order in which the system's own scene, which may be a
+bright one, never flashes up between two dark ones.
 
 Head tracking is needed only to let screens come along with the user and to know exactly how large a screen appears. The app
 asks for that permission when the user turns the first on, and works without it.
