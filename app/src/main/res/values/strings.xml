@@ -246,5 +246,6 @@
     <string name="runtime">NDI library</string>
     <string name="about">About</string>
     <string name="about_app">LumaPort %s</string>
+    <string name="ndi_link">About NDI® at ndi.video</string>
     <string name="about_ndi">NDI® is a registered trademark of Vizrt NDI AB. This app is not affiliated with or endorsed by Vizrt.</string>
 </resources>

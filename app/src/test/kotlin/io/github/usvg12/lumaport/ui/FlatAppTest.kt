@@ -94,6 +94,8 @@ class FlatAppTest {
 
     @Test fun `asks for the NDI library, and uses it at once`() {
         compose.until("the question") { isThere("The NDI library is missing") }
+        press("About NDI® at ndi.video")
+        assertThat(shadowOf(compose.activity).nextStartedActivity.dataString).isEqualTo("https://ndi.video")
         ShadowBuild.setSupportedAbis(arrayOf("x86_64"))
 
         fun pick(content: ByteArray) {

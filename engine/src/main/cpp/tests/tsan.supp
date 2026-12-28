@@ -1,0 +1,15 @@
+# The software Vulkan driver, its JIT, the loader, the validation layer and the NDI runtime are not
+# instrumented, so what they do among themselves looks unsynchronised.
+race:libvulkan_lvp.so
+race:libLLVM.so
+race:libvulkan.so
+race:libVkLayer_khronos_validation.so
+race:libndi.so
+deadlock:libvulkan_lvp.so
+deadlock:libLLVM.so
+deadlock:libvulkan.so
+deadlock:libVkLayer_khronos_validation.so
+mutex:libvulkan_lvp.so
+mutex:libLLVM.so
+# The genuine NDI runtime asks Avahi for sources through D-Bus, which takes its own locks in either order.
+deadlock:libdbus-1.so.3

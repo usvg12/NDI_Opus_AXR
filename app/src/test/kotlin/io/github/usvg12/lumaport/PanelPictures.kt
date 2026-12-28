@@ -53,7 +53,7 @@ class PanelPictures {
         compose.until("the sources") { device.receiver.engine.state.value.sources.size == 3 }
         take("1-start", sources)
         press("Settings")
-        take("2-settings", hasText("ndi.video"))
+        take("2-settings", hasText("Finding sources"))
         press("Close the panel")
 
         press("Camera 1")
@@ -78,5 +78,8 @@ class PanelPictures {
         take("6-place", hasContentDescription("Close the panel"))
         press("Sources")
         take("7-sources", hasContentDescription("Close the panel"))
+        press("Moving test picture")
+        compose.until("the test picture") { device.selected!!.state.value.let { it.source.url == "test:motion" && it.viewer.shown } }
+        take("8-controls", hasText("Home Space"))
     }
 }

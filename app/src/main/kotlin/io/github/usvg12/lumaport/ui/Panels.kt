@@ -50,6 +50,7 @@ private fun Sources(receiver: Receiver, ui: UiState, actions: Actions, spatial: 
         onImport = actions.importLibrary,
         importResult = ui.importResult,
         onAddAddress = { address -> receiver.store.update { it.copy(network = it.network.withAddress(address)) } },
+        onOpenLink = actions.openLink,
         onApp = { ui.open(Panel.App) },
         onClose = if (canClose) ({ ui.open(null) }) else null,
         modifier = modifier,

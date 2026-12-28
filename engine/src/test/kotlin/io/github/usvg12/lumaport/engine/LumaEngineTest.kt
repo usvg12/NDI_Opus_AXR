@@ -125,7 +125,7 @@ class LumaEngineTest {
                     """
                     {"playback":{"precision":2,"preview":true,"audio":false,"smooth":true,"audioDelayMs":42,"tallyProgram":true,"tallyPreview":false},
                      "picture":{"matrix":"BT.2020","fullRange":true,"brightness":0.125,"contrast":1.25,"saturation":1.5,"gamma":2.5,"sharpness":0.25,
-                        "deinterlace":false,"allowHdr":false,"hdrPeakNits":600,"layout":"topBottom","swapEyes":false,"singleEye":true},
+                        "deinterlace":false,"allowHdr":false,"hdrPeakNits":600,"layout":"topBottom","swapEyes":false,"singleEye":true,"exactSize":true},
                      "cutout":{"useAlpha":false,"opaque":true,"key":true,"color":[0.125,0.25,0.375],"similarity":0.5,"smoothness":0.625,"spill":0.75},
                      "sound":{"volume":0.5,"muted":true,"channelMode":1,"firstChannel":6,"reference":3}}
                     """,

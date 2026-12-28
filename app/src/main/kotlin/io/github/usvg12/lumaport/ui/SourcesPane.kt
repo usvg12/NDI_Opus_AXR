@@ -21,6 +21,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,7 @@ fun SourcesPane(
     /** What became of the last attempt. */
     importResult: String?,
     onAddAddress: (String) -> Unit,
+    onOpenLink: (String) -> Unit,
     onApp: () -> Unit,
     onClose: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -78,6 +80,7 @@ fun SourcesPane(
     if (problem != null) {
         Notice(R.drawable.ic_warning, problem.title, problem.detail) {
             Button(onImport) { Text(stringResource(R.string.import_runtime)) }
+            NdiLink(onOpenLink)
         }
         if (importResult != null) Text(importResult, style = MaterialTheme.typography.bodyLarge)
         if (state.runtime.detail.isNotBlank() && state.runtime.status != RuntimeStatus.NotFound) Hint(state.runtime.detail)
@@ -101,9 +104,16 @@ fun SourcesPane(
             SourceRow(R.drawable.ic_pattern, source.name, stringResource(picture.detail), source.name in open, canAdd, { onOpen(source, false) }, { onOpen(source, true) })
         }
     }
-    if (problem == null && state.sources.isNotEmpty()) AddAddress(onAddAddress)
+    if (problem == null) {
+        if (state.sources.isNotEmpty()) AddAddress(onAddAddress)
+        NdiLink(onOpenLink)
+    }
     Spacer(Modifier.size(4.dp))
 }
+
+/** The terms of the NDI library ask for this wherever NDI is used. */
+@Composable
+fun NdiLink(onOpen: (String) -> Unit) = TextButton({ onOpen("https://ndi.video") }) { Text(stringResource(R.string.ndi_link)) }
 
 @Composable
 private fun GroupTitle(@DrawableRes icon: Int, text: String) = Row(

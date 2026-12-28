@@ -101,4 +101,6 @@ tasks.withType<Test>().configureEach {
     maxHeapSize = "2g"
     // A native library belongs to one class loader, and Robolectric brings its own.
     forkEvery = 1
+    // Each class draws with a graphics processor made of software, which keeps about two processor cores busy.
+    maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
 }

@@ -78,7 +78,7 @@ fun AppPane(
     Heading(stringResource(R.string.about))
     Hint(stringResource(R.string.about_app, BuildConfig.VERSION_NAME))
     Hint(stringResource(R.string.about_ndi))
-    TextButton({ onOpenLink("https://ndi.video") }) { Text("ndi.video") }
+    NdiLink(onOpenLink)
 }
 
 fun NetworkSettings.withAddress(address: String): NetworkSettings {
