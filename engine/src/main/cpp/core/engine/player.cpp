@@ -251,6 +251,18 @@ void Player::stopStream() {
     audioRate_ = audioChannels_ = 0;
     lostNs_ = 0;
     retryAtNs_ = 0;
+    wasConnected_ = false;
+    forgetTally();
+}
+
+/// Senders tell everyone who connects whether they are on air, except those that have only just been started. So what
+/// they have said ends with the connection.
+void Player::forgetTally() {
+    update([](PlayerInfo& info) {
+        const bool changed = info.onProgram || info.onPreview;
+        info.onProgram = info.onPreview = false;
+        return changed;
+    });
 }
 
 void Player::startStream(bool sameSource) {
@@ -324,6 +336,7 @@ void Player::supervise() {
     const int64_t lastAny = std::max(lastVideo, lastAudio);
     const bool flowing = lastAny != 0 && now - lastAny < kQuietNs;
 
+    if (std::exchange(wasConnected_, health.connected) && !health.connected) forgetTally();
     // Frames are the best proof of a connection; the runtime's count of them can lag.
     if (health.connected || flowing) lostNs_ = 0;
     else if (lostNs_ == 0) lostNs_ = now;

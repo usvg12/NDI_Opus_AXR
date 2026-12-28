@@ -221,6 +221,41 @@ TEST(real_audio_metadata_and_tally) {
     CHECK(hello);
 }
 
+TEST(real_tally_is_told_to_whoever_connects) {
+    auto rt = runtime();
+    NdiSender sender("tally");
+    const auto connect = [&](Recorder& r) {
+        NdiReceiver::Options o;
+        o.source = {sender.name, sender.url};
+        return NdiReceiver::create(rt, o, r);
+    };
+    const auto hears = [](Recorder& r, const std::string& what) {
+        const int64_t start = nowNs();
+        while (nowNs() - start < 5 * kNsPerSec) {
+            {
+                std::lock_guard lock(r.mutex);
+                if (!r.metadata.empty() && r.metadata.back() == "<ndi_tally_echo " + what + "/>") return true;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return false;
+    };
+    const std::string onAir = "on_program=\"true\" on_preview=\"false\"", off = "on_program=\"false\" on_preview=\"false\"";
+    Recorder a, b, c;
+    auto first = connect(a);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    CHECK(a.metadata.empty());  // Nobody has said anything about it yet, and that is not told to anyone.
+    first->setTally(true, false);
+    CHECK(hears(a, onAir));
+    auto second = connect(b);
+    CHECK(hears(b, onAir));
+    first.reset();
+    CHECK(hears(b, off));
+    second.reset();
+    auto third = connect(c);
+    CHECK(hears(c, off));
+}
+
 TEST(real_camera_hears_the_last_command) {
     auto rt = runtime();
     NdiSender camera("camera");

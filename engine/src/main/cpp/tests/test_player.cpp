@@ -419,6 +419,37 @@ TEST(player_passes_on_ptz_and_tally) {
     CHECK(eventually([&] { return !rig.player->info().onProgram && rig.player->info().onPreview; }));
 }
 
+TEST(player_forgets_tally_with_the_connection) {
+    const char* const kOnAir = "<ndi_tally_echo on_program=\"true\" on_preview=\"false\"/>";
+    Rig rig;
+    const auto onAir = [&] { return rig.player->info().onProgram; };
+    const auto feedFor = [&](int ms) { rig.feedUntil([] { return false; }, ms); };
+    rig.player->open(kCamera);
+    // The runtime may count a connection after its first words and pictures have arrived.
+    rig.ndi.fake->pushMetadata(kOnAir);
+    REQUIRE(rig.feedUntil([&] { return rig.player->info().state == PlayerState::Live; }));
+    feedFor(500);
+    rig.ndi.fake->setConnected(true);
+    feedFor(500);
+    CHECK(onAir());
+
+    // A sender that is started again is back before anybody has missed the picture, and says nothing.
+    rig.ndi.fake->setConnected(false);
+    CHECK(eventually([&] { return !onAir(); }));
+    CHECK(rig.player->info().state == PlayerState::Live);
+    rig.ndi.fake->setConnected(true);
+    feedFor(500);
+    CHECK(!onAir());
+
+    // The same if it is the receiver that starts again.
+    rig.ndi.fake->pushMetadata(kOnAir);
+    REQUIRE(eventually(onAir));
+    PlaybackOptions o;
+    o.precision = PlaybackOptions::Precision::Fastest;
+    rig.player->setOptions(o);
+    CHECK(eventually([&] { return !onAir(); }));
+}
+
 TEST(player_stops_a_camera_before_leaving_it) {
     Rig rig;
     rig.ndi.fake->setPtzSupported(true);

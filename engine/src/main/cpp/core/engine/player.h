@@ -146,6 +146,7 @@ private:
     void startStream(bool sameSource);
     void stopStream();
     void supervise();
+    void forgetTally();
     template <class Change>
     void update(Change&& change);
     void setState(PlayerState state, std::string error = {});
@@ -188,6 +189,7 @@ private:
     int64_t renewAfterNs_ = 0;
     int64_t retryAtNs_ = 0;
     bool wasLive_ = false;
+    bool wasConnected_ = false;  ///< When the runtime was last asked.
     bool reducedPrecision_ = false;
     ReceptionMonitor monitor_;
 

@@ -14,7 +14,10 @@ public:
         SlowNetwork,  ///< Frames go missing before they get that far.
     };
 
-    void reset() { samples_.clear(); }
+    void reset() {
+        samples_.clear();
+        lossRatio_ = 0;
+    }
     /// `total` counts every frame, `dropped` the lost ones, `queued` those waiting to be collected.
     Verdict add(int64_t nowNs, int64_t total, int64_t dropped, int queued);
     /// Share of frames lost over the last few seconds.
