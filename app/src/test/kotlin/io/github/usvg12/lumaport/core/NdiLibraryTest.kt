@@ -20,6 +20,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowBuild
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
@@ -99,6 +100,18 @@ class NdiLibraryTest {
         assertThat(File(library.candidates().first()).isNamed("good")).isTrue()
         assertThat(library.changes.value).isEqualTo(1)
         assertThat(folder.list()).asList().hasSize(1)
+    }
+
+    @Test fun `survives whatever goes wrong in the app that has the file`() {
+        val uri = Uri.parse("content://files/libndi.so")
+        for (problem in listOf(SecurityException("No longer allowed"), IllegalArgumentException("Unknown document"), IllegalStateException(), FileNotFoundException())) {
+            shadowOf(resolver).registerInputStreamSupplier(uri) { throw problem }
+            assertThat(runBlocking { library.import(resolver, uri) }).isEqualTo(ImportResult.Failed)
+        }
+        shadowOf(resolver).registerInputStreamSupplier(uri) { null }
+        assertThat(runBlocking { library.import(resolver, uri) }).isEqualTo(ImportResult.Failed)
+        assertThat(library.hasImported()).isFalse()
+        assertThat(import(ndi("good"))).isEqualTo(ImportResult.Done)
     }
 
     @Test fun `notices when the end is missing`() {

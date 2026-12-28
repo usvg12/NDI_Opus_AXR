@@ -3,6 +3,7 @@ package io.github.usvg12.lumaport.core
 import android.content.ContentResolver
 import android.net.Uri
 import android.os.Build
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -69,9 +70,11 @@ class NdiLibrary(private val folder: File) {
             previous.forEach { it.delete() }  // One that is in use stays in memory until it no longer is.
             _changes.update { it + 1 }
             return ImportResult.Done
-        } catch (_: IOException) {
+        } catch (e: IOException) {
+            Log.w(TAG, "Could not import a library", e)
             return ImportResult.Failed
-        } catch (_: SecurityException) {  // The other app takes back its permission to read.
+        } catch (e: RuntimeException) {  // What goes wrong in the app that has the file arrives here, whatever it is.
+            Log.w(TAG, "Could not import a library", e)
             return ImportResult.Failed
         } finally {
             incoming.delete()
@@ -84,6 +87,7 @@ class NdiLibrary(private val folder: File) {
     }
 
     companion object {
+        private const val TAG = "NdiLibrary"
         private val NAME = Regex("""libndi-(\d+)\.so""")
         private const val ELF_HEADER_SIZE = 64
         private const val NDI_FUNCTION = "NDIlib_initialize"

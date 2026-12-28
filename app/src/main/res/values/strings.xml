@@ -43,6 +43,7 @@
     <string name="import_incomplete">The end of that file is missing. Copy it to this device again.</string>
     <string name="import_wrong_processor">That library is for another processor. Take the one from the arm64-v8a folder.</string>
     <string name="import_failed">The file could not be read.</string>
+    <string name="import_no_chooser">This device has no app to choose files with.</string>
 
     <!-- Sources -->
     <string name="sources">Sources</string>

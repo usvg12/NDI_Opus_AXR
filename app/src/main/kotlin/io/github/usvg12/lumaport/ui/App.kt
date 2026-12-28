@@ -92,7 +92,13 @@ private fun rememberActions(receiver: Receiver, ui: UiState, inRoom: Boolean): A
 
     return remember(session, inRoom) {
         Actions(
-            importLibrary = { chooseLibrary.launch(arrayOf("*/*")) },
+            importLibrary = {
+                try {
+                    chooseLibrary.launch(arrayOf("*/*"))
+                } catch (_: ActivityNotFoundException) {
+                    ui.importResult = texts.getString(R.string.import_no_chooser)
+                }
+            },
             copyReport = {
                 scope.launch {
                     val report = withContext(Dispatchers.Default) { Report.of(receiver).toString() }

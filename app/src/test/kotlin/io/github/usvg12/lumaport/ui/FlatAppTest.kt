@@ -1,6 +1,7 @@
 package io.github.usvg12.lumaport.ui
 
 import android.app.Activity
+import android.app.Application
 import android.content.Intent
 import android.graphics.SurfaceTexture
 import android.net.Uri
@@ -36,6 +37,7 @@ import io.github.usvg12.lumaport.engine.PlayerState
 import io.github.usvg12.lumaport.engine.RuntimeStatus
 import io.github.usvg12.lumaport.until
 import org.junit.Rule
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
@@ -98,19 +100,25 @@ class FlatAppTest {
     }
 
     @Test fun `asks for the NDI library, and uses it at once`() {
+    /** Chooses a file for the NDI library, or one that is no longer there. */
+    private fun pick(content: ByteArray?) {
+        press("Choose the file")
+        val request = shadowOf(compose.activity).nextStartedActivityForResult.intent
+        assertThat(request.action).isEqualTo(Intent.ACTION_OPEN_DOCUMENT)
+        val uri = Uri.parse("content://files/${content?.size}")
+        if (content != null) shadowOf(compose.activity.contentResolver).registerInputStream(uri, ByteArrayInputStream(content))
+        shadowOf(compose.activity).receiveResult(request, Activity.RESULT_OK, Intent().setData(uri))
+    }
+
+    @Before fun setUp() = ShadowBuild.setSupportedAbis(arrayOf("x86_64"))
+
         compose.until("the question") { isThere("The NDI library is missing") }
         press("About NDI® at ndi.video")
         assertThat(shadowOf(compose.activity).nextStartedActivity.dataString).isEqualTo("https://ndi.video")
-        ShadowBuild.setSupportedAbis(arrayOf("x86_64"))
-
-        fun pick(content: ByteArray) {
-            press("Choose the file")
-            val request = shadowOf(compose.activity).peekNextStartedActivityForResult()
-            assertThat(request.intent.action).isEqualTo(Intent.ACTION_OPEN_DOCUMENT)
-            val uri = Uri.parse("content://files/${content.size}")
-            shadowOf(compose.activity.contentResolver).registerInputStream(uri, ByteArrayInputStream(content))
-            shadowOf(compose.activity).receiveResult(shadowOf(compose.activity).nextStartedActivityForResult.intent, Activity.RESULT_OK, Intent().setData(uri))
-        }
+        shadowOf(device.app as Application).checkActivities(true)
+        press("Choose the file")
+        compose.until("the reason why nothing happens") { isThere("This device has no app to choose files with.") }
+        shadowOf(device.app as Application).checkActivities(false)
 
         val library = AppRule.fakeNdi.readBytes()
         pick("This is the read-me".toByteArray())
@@ -120,6 +128,8 @@ class FlatAppTest {
         pick(library.copyOf(library.size - 1))
         compose.until("the third explanation") { isThere("The end of that file is missing. Copy it to this device again.") }
         assertThat(device.receiver.library.hasImported()).isFalse()
+        pick(null)
+        compose.until("the fourth explanation") { isThere("The file could not be read.") }
 
         pick(library)
         compose.until("the sources", { device.describe() }) { isThere("Camera 1") }
