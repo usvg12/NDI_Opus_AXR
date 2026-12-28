@@ -211,6 +211,7 @@ class FlatAppTest {
     @Test @Config(fontScale = 2f) fun `the largest text fits on a tablet`() = checkThatTextFits()
     @Test @Config(qualifiers = "w411dp-h891dp-port", fontScale = 2f) fun `the largest text fits on a phone`() = checkThatTextFits()
     @Test @Config(qualifiers = "w891dp-h411dp-land", fontScale = 2f) fun `the largest text fits on a phone on its side`() = checkThatTextFits()
+    @Test @Config(qualifiers = "w400dp-h400dp", fontScale = 2f) fun `the largest text fits in the smallest window`() = checkThatTextFits()
 
     private fun checkThatTextFits() {
         fun check(where: String) = assertWithMessage(where).that(compose.cutOffTexts()).isEmpty()

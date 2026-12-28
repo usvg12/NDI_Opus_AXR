@@ -180,13 +180,14 @@ fun ValueSlider(
 }
 
 @Composable
-fun SwitchSetting(label: String, checked: Boolean, onChange: (Boolean) -> Unit, detail: String? = null, enabled: Boolean = true) = Row(
+fun SwitchSetting(label: String, checked: Boolean, onChange: (Boolean) -> Unit, detail: String? = null, enabled: Boolean = true) = FlowRow(
     Modifier
         .fillMaxWidth()
         .clip(MaterialTheme.shapes.small)
         .toggleable(checked, enabled, Role.Switch, onValueChange = onChange)
         .heightIn(min = TouchTarget),
-    verticalAlignment = Alignment.CenterVertically,
+    verticalArrangement = Arrangement.Center,
+    itemVerticalAlignment = Alignment.CenterVertically,
 ) {
     Column(Modifier.weight(1f).padding(end = 16.dp)) {
         Text(label, style = MaterialTheme.typography.bodyLarge)
