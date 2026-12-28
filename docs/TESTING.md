@@ -100,7 +100,9 @@ beside the one you use. The measurements are in the log:
 adb logcat -d -s DeviceTest
 ```
 
-It works on tablets, phones and emulators, too, without what only a headset has. On an emulator, speed is not judged.
+It works on tablets, phones and emulators, too, without what only a headset has. On an emulator, speed is not judged. The
+computer needs hardware virtualisation (KVM on Linux) for one: without it, Android 14 works at a snail's pace, and Android XR
+gives up before an app can show anything.
 
 Then go through this list. If something is not as described, *Adjust → Details → Copy a report* has everything needed to look
 into it, and the log has the rest. While the app is running:

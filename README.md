@@ -107,10 +107,11 @@ adb shell am start -n io.github.usvg12.lumaport/.MainActivity --es source "'STUD
 ## State of the project
 
 Everything above is implemented. Automated tests cover it as far as a computer can: the engine against a genuine NDI 6.3.2
-library on Linux, and the app on Jetpack XR's simulated headset. **It has not been run on a real headset yet.** What only a
-headset can show, such as the delay you can feel, comfort, and how the system presents HDR, is still to be judged there.
-What NDI 6.4 adds has been tested with a stand-in for the library only. [docs/TESTING.md](docs/TESTING.md) has a list to
-go through, and says how to run the tests.
+library on Linux, the app on Jetpack XR's simulated headset, and both together in a window on an emulator with Android 14.
+On an emulator with Android XR, the app started in Full Space, but the computer was too slow for that system to show
+anything. **It has not been run on a real headset yet.** What only a headset can show, such as the delay you can feel,
+comfort, and how the system presents HDR, is still to be judged there. What NDI 6.4 adds has been tested with a stand-in for
+the library only. [docs/TESTING.md](docs/TESTING.md) has a list to go through, and says how to run the tests.
 
 Known limits:
 - The NDI library decides what can be received. NDI HX sources depend on what it can decode on your device, and have not
