@@ -60,6 +60,9 @@ struct PtzCommand {
     float x = 0;
     float y = 0;
     int preset = 0;
+
+    /// It lasts until the next one of its kind.
+    bool isSpeed() const { return kind == Kind::PanTiltSpeed || kind == Kind::ZoomSpeed || kind == Kind::FocusSpeed; }
 };
 
 /// Something that produces a stream: an NDI receiver, or the built-in test generator. Destroying it stops all

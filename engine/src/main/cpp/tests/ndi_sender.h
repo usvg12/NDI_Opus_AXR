@@ -35,6 +35,9 @@ public:
         LP_SYMBOL(send_get_no_connections);
         LP_SYMBOL(send_get_source_name);
         LP_SYMBOL(send_get_tally);
+        LP_SYMBOL(send_capture);
+        LP_SYMBOL(send_free_metadata);
+        LP_SYMBOL(send_add_connection_metadata);
 #undef LP_SYMBOL
         const std::string unique = channel + "-" + std::to_string(getpid());  // Names must be unique on the machine.
         NDIlib_send_create_t settings;
@@ -61,6 +64,20 @@ public:
         frame.p_data = xml.data();
         send_send_metadata_(instance_, &frame);
     }
+    /// Tells every receiver that connects, now and in future.
+    void introduce(std::string xml) {
+        NDIlib_metadata_frame_t frame;
+        frame.p_data = xml.data();
+        send_add_connection_metadata_(instance_, &frame);
+    }
+    /// What a receiver has to say, or "" if it says nothing in time.
+    std::string hear(uint32_t timeoutMs) {
+        NDIlib_metadata_frame_t frame;
+        if (send_capture_(instance_, &frame, timeoutMs) != NDIlib_frame_type_metadata || !frame.p_data) return {};
+        std::string xml = frame.p_data;
+        send_free_metadata_(instance_, &frame);
+        return xml;
+    }
     int connections(uint32_t timeoutMs = 0) { return send_get_no_connections_(instance_, timeoutMs); }
     NDIlib_tally_t tally() {
         NDIlib_tally_t t;
@@ -80,6 +97,9 @@ private:
     decltype(&::NDIlib_send_get_no_connections) send_get_no_connections_ = nullptr;
     decltype(&::NDIlib_send_get_source_name) send_get_source_name_ = nullptr;
     decltype(&::NDIlib_send_get_tally) send_get_tally_ = nullptr;
+    decltype(&::NDIlib_send_capture) send_capture_ = nullptr;
+    decltype(&::NDIlib_send_free_metadata) send_free_metadata_ = nullptr;
+    decltype(&::NDIlib_send_add_connection_metadata) send_add_connection_metadata_ = nullptr;
 };
 
 }  // namespace lptest

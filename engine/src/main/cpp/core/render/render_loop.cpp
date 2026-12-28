@@ -272,6 +272,7 @@ void RenderLoop::step() {
     // Only now that the frame is safe with the renderer: this can fail, and the sender may not send another.
     if (!target_) {
         target_ = std::make_unique<SurfaceTarget>(*gpu_, window_);
+        sizer_.restart();
         dirty = true;
     }
 
@@ -280,7 +281,7 @@ void RenderLoop::step() {
         const VideoFormat& format = renderer_->format();
         const auto [columns, rows] = VideoRenderer::eyeGrid(format, options.picture.layout);
         const int across = options.picture.singleEye ? 1 : columns, down = options.picture.singleEye ? 1 : rows;
-        const EyeSize eye = sizer_.update({format.width / columns, format.pictureHeight() / rows}, view, across, down, nowNs());
+        const EyeSize eye = sizer_.update({format.width / columns, format.pictureHeight() / rows}, view, across, down, nowNs(), options.picture.exactSize);
         size = {eye.width * across, eye.height * down};
         const auto rate = static_cast<float>(newest_.rate.hz() * (format.isField() ? 2 : 1));
         if (rate > 0 && rate != hintedRate_) {

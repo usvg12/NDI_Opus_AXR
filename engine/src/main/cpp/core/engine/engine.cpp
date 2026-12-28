@@ -46,8 +46,13 @@ std::string Engine::locate(const std::string& name) const {
 }
 
 std::vector<std::shared_ptr<Viewer>> Engine::viewers() const {
-    std::vector<std::shared_ptr<Viewer>> alive;
     std::lock_guard lock(mutex_);
+    return viewersLocked();
+}
+
+// Do not let go of the result while holding the lock: it may be the last to hold on to a viewer, whose end is news.
+std::vector<std::shared_ptr<Viewer>> Engine::viewersLocked() const {
+    std::vector<std::shared_ptr<Viewer>> alive;
     for (const auto& weak : viewers_) {
         if (auto viewer = weak.lock()) alive.push_back(std::move(viewer));
     }
@@ -73,9 +78,15 @@ void Engine::startFinder() {
 NdiRuntime::LoadStatus Engine::start(const std::vector<std::string>& candidates, const Network& network) {
     std::lock_guard admin(adminMutex_);
     // The runtime reads its settings once, when it is initialised. So everything that uses it has to let go
-    // before it can be started again with new ones.
-    const auto active = viewers();
-    for (const auto& viewer : active) viewer->player().hold();
+    // before it can be started again with new ones. A viewer that turns up in the meantime waits from the start.
+    std::vector<std::shared_ptr<Viewer>> before, after;
+    {
+        std::lock_guard lock(mutex_);
+        runtimePending_ = true;
+        before = viewersLocked();
+        for (const auto& viewer : before) viewer->player().hold();
+    }
+    for (const auto& viewer : before) viewer->player().settle();
     finder_.reset();
     std::weak_ptr<NdiRuntime> old;
     {
@@ -102,8 +113,13 @@ NdiRuntime::LoadStatus Engine::start(const std::vector<std::string>& candidates,
         attempted_ = true;
     }
     startFinder();
+    {
+        std::lock_guard lock(mutex_);
+        runtimePending_ = false;
+        after = viewersLocked();
+        for (const auto& viewer : after) viewer->player().release();
+    }
     announce();
-    for (const auto& viewer : active) viewer->player().release();
     return status;
 }
 
@@ -137,7 +153,6 @@ std::shared_ptr<Viewer> Engine::createViewer() {
     host.changed = [weak] {
         if (const auto engine = weak.lock()) engine->announce();
     };
-
     RenderLoop::Config render;
     if (!config_.cacheDir.empty()) render.pipelineCachePath = config_.cacheDir + "/pipelines.bin";
     render.validation = config_.validation;
@@ -157,6 +172,7 @@ std::shared_ptr<Viewer> Engine::createViewer() {
         std::lock_guard lock(mutex_);
         std::erase_if(viewers_, [](const auto& w) { return w.expired(); });
         viewers_.push_back(viewer);
+        if (runtimePending_) viewer->player().hold();
     }
     announce();
     return viewer;

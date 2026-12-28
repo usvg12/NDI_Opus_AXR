@@ -241,6 +241,7 @@ void setPicture(JNIEnv* env, jclass, jlong handle, jint matrix, jboolean fullRan
             o.picture.swapEyes = swapEyes;
             o.picture.singleEye = flatDisplay;
             o.picture.opaque = flatDisplay;
+            o.picture.exactSize = flatDisplay;
         });
     });
 }

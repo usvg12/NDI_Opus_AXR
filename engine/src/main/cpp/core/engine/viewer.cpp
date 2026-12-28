@@ -105,7 +105,7 @@ std::string Viewer::settingsJson() const {
     json.field("gamma", number(p.gamma)).field("sharpness", number(p.sharpness)).field("deinterlace", p.deinterlace);
     json.field("allowHdr", render.allowHdr).field("hdrPeakNits", number(p.hdrPeakNits));
     json.field("layout", toString(p.layout)).field("swapEyes", p.swapEyes);
-    json.field("singleEye", p.singleEye).endObject();
+    json.field("singleEye", p.singleEye).field("exactSize", p.exactSize).endObject();
     json.key("cutout").beginObject();
     json.field("useAlpha", p.useAlpha).field("opaque", p.opaque).field("key", p.key);
     json.key("color").beginArray().value(number(p.keyColor[0])).value(number(p.keyColor[1])).value(number(p.keyColor[2])).endArray();

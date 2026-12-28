@@ -17,6 +17,8 @@ struct EyeSize {
 /// dense as the display, but it shimmers when there are too many pixels and blurs when there are too few. Our
 /// own filter is much better, so render slightly denser than the picture appears, and leave the compositor
 /// only the last small step. When the source already fits, use it untouched.
+///
+/// A flat display is different: its pixels are not resampled, so there the view is matched exactly.
 class OutputSizer {
 public:
     struct Limits {
@@ -29,8 +31,12 @@ public:
 
     /// `source` is one eye's picture as sent; `view` is how many display pixels it covers, or empty if not
     /// known; `columns` and `rows` say how the eyes are packed. Returns the size to use for one eye now. A
-    /// changed view only takes effect once it has settled, because changing size means new buffers.
-    EyeSize update(EyeSize source, EyeSize view, int columns, int rows, int64_t nowNs);
+    /// changed view only takes effect once it has settled, because changing size means new buffers. With `exact`,
+    /// the result is as large as the view.
+    EyeSize update(EyeSize source, EyeSize view, int columns, int rows, int64_t nowNs, bool exact = false);
+
+    /// There are going to be new buffers anyway: do not wait for anything to settle.
+    void restart() { current_ = {}; }
 
     /// When a pending change will take effect, or 0 if there is none.
     int64_t pendingUntilNs() const { return pendingSince_ ? pendingSince_ + kSettleNs : 0; }
@@ -38,12 +44,13 @@ public:
     static constexpr int64_t kSettleNs = 700'000'000;
 
 private:
-    EyeSize ideal(EyeSize source, EyeSize view, int columns, int rows) const;
+    EyeSize ideal(EyeSize source, EyeSize view, int columns, int rows, bool exact) const;
     bool stillGood(EyeSize view) const;
 
     Limits limits_;
     EyeSize source_, current_, pending_;
     int columns_ = 0, rows_ = 0;
+    bool exact_ = false;
     int64_t pendingSince_ = 0;
 };
 

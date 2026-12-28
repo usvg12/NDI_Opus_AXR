@@ -266,12 +266,22 @@ TEST(player_applies_options) {
     REQUIRE(rig.goLive());
     CHECK_EQ(rig.ndi.fake->lastReceiver().colorFormat, static_cast<int>(NDIlib_recv_color_format_best));
     CHECK(rig.ndi.fake->lastReceiver().allowFields);
+    CHECK_EQ(rig.player->stats().pacingDelayMs, 0);  // Nobody is waiting, whatever the pacer has in mind.
 
     o.smooth = true;
     o.tallyPreview = true;
     rig.player->setOptions(o);
     CHECK(eventually([&] { return rig.ndi.fake->tally() == std::pair(false, true); }));
     CHECK(rig.feedUntil([&] { std::lock_guard l(rig.sink.mutex); return !rig.sink.seen.empty() && rig.sink.seen.back().dueNs != 0; }));
+    // As from a network, where frames are sent at even intervals but do not arrive like that.
+    const int64_t start = nowNs() / 100;
+    for (int i = 0; i < 200 && rig.player->stats().pacingDelayMs == 0; ++i) {
+        FakeVideoFrame frame;
+        frame.timestamp = start + i * 80'000;
+        rig.ndi.fake->pushVideo(frame);
+        std::this_thread::sleep_for(std::chrono::milliseconds(i % 2 ? 4 : 12));
+    }
+    CHECK(rig.player->stats().pacingDelayMs > 0);
     CHECK_EQ(rig.ndi.fake->receiversCreated(), 1);  // Neither needs a new connection.
 
     const std::size_t before = rig.sink.count();
@@ -341,6 +351,7 @@ TEST(player_pauses_and_resumes) {
     rig.player->setActive(true);
     REQUIRE(rig.goLive());
     rig.player->hold();
+    rig.player->settle();
     CHECK_EQ(rig.ndi.fake->liveReceivers(), 0);  // Including any held by a frame that was never shown.
     CHECK_EQ(rig.ndi.fake->outstandingFrames(), 0);
     rig.player->release();
@@ -361,6 +372,79 @@ TEST(player_passes_on_ptz_and_tally) {
     CHECK(eventually([&] { return rig.player->info().onProgram; }));
     rig.ndi.fake->pushMetadata("<ndi_tally_echo on_program=\"false\" on_preview=\"true\"/>");
     CHECK(eventually([&] { return !rig.player->info().onProgram && rig.player->info().onPreview; }));
+}
+
+TEST(player_stops_a_camera_before_leaving_it) {
+    Rig rig;
+    rig.ndi.fake->setPtzSupported(true);
+    rig.player->open(kCamera);
+    REQUIRE(rig.goLive());
+    const auto log = [&] { return rig.ndi.fake->ptzLog(); };
+    using Kind = PtzCommand::Kind;
+
+    // The hand is still on the controls when somebody opens another source.
+    rig.player->sendPtz({Kind::ZoomSpeed, 0.5f});
+    rig.player->sendPtz({Kind::PanTiltSpeed, -1, 0.25f});
+    REQUIRE(eventually([&] { return log().size() == 2; }));
+    rig.player->open({"STUDIO (Camera 2)", "10.0.0.5:5962"});
+    REQUIRE(eventually([&] { return log().size() == 4; }));
+    CHECK_EQ(log()[2], std::string("zoom 0.000000"));
+    CHECK_EQ(log()[3], std::string("panTilt 0.000000 0.000000"));
+
+    // What has already been stopped needs no more stopping.
+    REQUIRE(rig.goLive());
+    rig.player->sendPtz({Kind::ZoomSpeed, 0.5f});
+    REQUIRE(eventually([&] { return log().size() == 5; }));
+    rig.player->sendPtz({Kind::ZoomSpeed, 0});
+    REQUIRE(eventually([&] { return log().size() == 6; }));
+    rig.player->setActive(false);
+    REQUIRE(rig.reaches(PlayerState::Paused));
+    CHECK_EQ(log().size(), 6u);
+
+    // The same when everything ends.
+    rig.player->setActive(true);
+    REQUIRE(rig.goLive());
+    rig.player->sendPtz({Kind::ZoomSpeed, -1});
+    REQUIRE(eventually([&] { return log().size() == 7; }));
+    rig.player.reset();
+    REQUIRE(log().size() == 8);
+    CHECK_EQ(log()[7], std::string("zoom 0.000000"));
+}
+
+TEST(player_steers_the_camera_that_was_meant) {
+    Rig rig;
+    rig.ndi.fake->setPtzSupported(true);
+    rig.ndi.fake->setConnected(true);
+    const NdiSource kOther = {"STUDIO (Camera 2)", "10.0.0.5:5962"};
+    const auto steer = [&](float speed) { rig.player->sendPtz({PtzCommand::Kind::ZoomSpeed, speed}); };
+    std::size_t before = 0;
+    int reachedFirst = 0;
+    for (int i = 0; i < 100; ++i) {
+        // By the time the control thread gets to it, some of this may already be about a camera that has gone.
+        rig.player->open(kCamera);
+        if (i % 2) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        steer(0.25f);
+        rig.player->open(kOther);
+        steer(0.75f);
+        REQUIRE(eventually([&] {
+            const auto log = rig.ndi.fake->ptzLog();
+            return log.size() > before && log.back() == "zoom 0.750000";
+        }));
+        before = rig.ndi.fake->ptzLog().size();
+    }
+    rig.player.reset();
+    const auto log = rig.ndi.fake->ptzLog(), targets = rig.ndi.fake->ptzTargets();
+    REQUIRE(log.size() == targets.size());
+    bool moving = false;
+    for (std::size_t i = 0; i < log.size(); ++i) {
+        if (log[i] == "zoom 0.250000") CHECK_EQ(targets[i], kCamera.name), ++reachedFirst;
+        if (log[i] == "zoom 0.750000") CHECK_EQ(targets[i], kOther.name);
+        // Whatever has been set in motion is stopped before another one is.
+        if (i > 0 && targets[i] != targets[i - 1]) CHECK(!moving);
+        moving = log[i] != "zoom 0.000000";
+    }
+    CHECK(!moving);
+    CHECK(reachedFirst > 0);
 }
 
 TEST(player_survives_everything_at_once) {

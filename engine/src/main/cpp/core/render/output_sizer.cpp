@@ -22,9 +22,13 @@ int toEven(double v) { return std::max(2, static_cast<int>(std::lround(v / 2)) *
 
 }  // namespace
 
-EyeSize OutputSizer::ideal(EyeSize source, EyeSize view, int columns, int rows) const {
+EyeSize OutputSizer::ideal(EyeSize source, EyeSize view, int columns, int rows, bool exact) const {
     double sx = 1, sy = 1;
-    if (!view.empty()) {
+    exact = exact && !view.empty();
+    if (exact) {
+        sx = static_cast<double>(view.width) / source.width;
+        sy = static_cast<double>(view.height) / source.height;
+    } else if (!view.empty()) {
         sx = scaleFor(source.width, view.width);
         sy = scaleFor(source.height, view.height);
         // Unless the picture is deliberately squeezed, both axes should agree.
@@ -41,6 +45,7 @@ EyeSize OutputSizer::ideal(EyeSize source, EyeSize view, int columns, int rows) 
         height *= shrink;
         return {std::max(2, static_cast<int>(width / 2) * 2), std::max(2, static_cast<int>(height / 2) * 2)};
     }
+    if (exact) return view;
     // At 1:1 keep the size exactly, or the scaler would run for nothing.
     return {sx == 1 ? source.width : toEven(width), sy == 1 ? source.height : toEven(height)};
 }
@@ -54,18 +59,19 @@ bool OutputSizer::stillGood(EyeSize view) const {
     return good(current_.width, view.width) && good(current_.height, view.height);
 }
 
-EyeSize OutputSizer::update(EyeSize source, EyeSize view, int columns, int rows, int64_t nowNs) {
+EyeSize OutputSizer::update(EyeSize source, EyeSize view, int columns, int rows, int64_t nowNs, bool exact) {
     if (source.empty()) return current_;
-    const EyeSize wanted = ideal(source, view, columns, rows);
-    if (!(source == source_) || columns != columns_ || rows != rows_ || current_.empty()) {
+    const EyeSize wanted = ideal(source, view, columns, rows, exact);
+    if (!(source == source_) || columns != columns_ || rows != rows_ || exact != exact_ || current_.empty()) {
         source_ = source;
         columns_ = columns;
         rows_ = rows;
+        exact_ = exact;
         current_ = wanted;
         pendingSince_ = 0;
         return current_;
     }
-    if (wanted == current_ || stillGood(view)) {
+    if (wanted == current_ || (!exact && stillGood(view))) {
         pendingSince_ = 0;
         return current_;
     }

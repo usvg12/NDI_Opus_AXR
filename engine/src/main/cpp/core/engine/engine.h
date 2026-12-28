@@ -64,6 +64,7 @@ private:
     std::string locate(const std::string& name) const;
     std::shared_ptr<NdiRuntime> runtime() const;
     std::vector<std::shared_ptr<Viewer>> viewers() const;
+    std::vector<std::shared_ptr<Viewer>> viewersLocked() const;
     void startFinder();
     std::string describe(uint64_t version) const;
 
@@ -82,6 +83,7 @@ private:
     bool attempted_ = false;
     std::vector<NdiSource> sources_;
     std::vector<std::weak_ptr<Viewer>> viewers_;
+    bool runtimePending_ = true;  ///< It has not been loaded yet, or is being replaced. Nobody may use it.
     std::string discoveryServers_;
     int nextViewerId_ = 1;
 };

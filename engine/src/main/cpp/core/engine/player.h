@@ -115,10 +115,12 @@ public:
     void setOptions(const PlaybackOptions& options);
     /// Lets go of the source while nobody is looking, keeping it in mind, and picks it up again later.
     void setActive(bool active);
-    /// The same, but for the engine while it replaces the runtime. Holding does not return until the stream has
-    /// been released.
+    /// The same, but for the engine while there is no runtime to use. The built-in patterns do not need one and
+    /// go on regardless.
     void hold();
     void release();
+    /// Waits until everything asked for so far has been done.
+    void settle();
     void sendPtz(const PtzCommand& command);
     /// Something outside has changed for the better (the runtime was loaded, the network is back): try now.
     void retry();
@@ -133,7 +135,13 @@ private:
     void onAudioBlock(const AudioBlock& block) override;
     void onMetadata(std::string_view xml) override;
 
+    struct Steering {
+        PtzCommand command;
+        uint64_t openTicket;  ///< Tells which camera it was meant for.
+    };
+
     void run();
+    void steer(const std::vector<Steering>& commands);
     void startStream(bool sameSource);
     void stopStream();
     void supervise();
@@ -142,6 +150,9 @@ private:
     void setState(PlayerState state, std::string error = {});
 
     struct Wanted {
+        /// Playing has to wait for the runtime.
+        bool mustWait() const;
+
         NdiSource source;
         bool open = false;
         bool active = true;
@@ -160,7 +171,7 @@ private:
     std::condition_variable settled_;
     Wanted wanted_;
     uint64_t requests_ = 0, handled_ = 0;
-    std::vector<PtzCommand> ptz_;
+    std::vector<Steering> steering_;
     bool retry_ = false;      ///< Someone has reason to believe that trying again will help.
     bool attention_ = false;  ///< Something happened that the control thread should look at now.
     PlayerInfo info_;
@@ -169,6 +180,7 @@ private:
     // Control thread only.
     Wanted applied_;
     std::unique_ptr<StreamSource> stream_;
+    std::vector<PtzCommand> moving_;  ///< What keeps the camera moving at the moment.
     std::string activeUrl_;
     int64_t openedNs_ = 0;
     int64_t lostNs_ = 0;       ///< When the connection was last seen to be gone, or 0.

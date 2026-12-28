@@ -64,6 +64,8 @@ public:
     virtual std::vector<std::string> connectionMetadata() const = 0;
     virtual std::pair<bool, bool> tally() const = 0;
     virtual std::vector<std::string> ptzLog() const = 0;
+    /// Names of the sources that the entries of ptzLog() went to.
+    virtual std::vector<std::string> ptzTargets() const = 0;
 };
 
 /// Exported by the library as `fake_ndi_control`.

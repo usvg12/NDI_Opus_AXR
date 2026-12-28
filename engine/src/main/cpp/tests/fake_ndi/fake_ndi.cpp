@@ -28,6 +28,7 @@ struct Finder {
 
 struct Receiver {
     uint64_t statusSeen = 0;
+    std::string source;
 };
 
 struct PendingAudio {
@@ -90,6 +91,7 @@ public:
         connection_.clear();
         tally_ = {false, false};
         ptzLog_.clear();
+        ptzTargets_.clear();
         cv_.notify_all();
     }
 
@@ -142,6 +144,7 @@ public:
     std::vector<std::string> connectionMetadata() const override { return get([&] { return connection_; }); }
     std::pair<bool, bool> tally() const override { return get([&] { return tally_; }); }
     std::vector<std::string> ptzLog() const override { return get([&] { return ptzLog_; }); }
+    std::vector<std::string> ptzTargets() const override { return get([&] { return ptzTargets_; }); }
 
     // ---------------------------------------------------------------------------------------------------
     // The NDI side
@@ -204,6 +207,7 @@ public:
                  static_cast<int>(settings->bandwidth), settings->allow_video_fields};
         ++receiversCreated_;
         auto r = std::make_unique<Receiver>();
+        r->source = last_.sourceName;
         auto* raw = reinterpret_cast<NDIlib_recv_instance_t>(r.get());
         receivers_[raw] = std::move(r);
         return raw;
@@ -261,7 +265,12 @@ public:
     void sendMetadata(const NDIlib_metadata_frame_t* f) { append(sent_, f->p_data); }
     void addConnectionMetadata(const NDIlib_metadata_frame_t* f) { append(connection_, f->p_data); }
     void setTally(const NDIlib_tally_t* t) { set(tally_, std::pair<bool, bool>(t->on_program, t->on_preview)); }
-    void ptz(std::string entry) { append(ptzLog_, std::move(entry)); }
+    bool ptz(NDIlib_recv_instance_t p, std::string entry) {
+        std::lock_guard lock(mutex_);
+        ptzLog_.push_back(std::move(entry));
+        ptzTargets_.push_back(receivers_.at(p)->source);
+        return true;
+    }
 
     void performance(NDIlib_recv_performance_t* total, NDIlib_recv_performance_t* dropped) {
         std::lock_guard lock(mutex_);
@@ -394,7 +403,7 @@ private:
     int64_t captureCalls_ = 0;
     std::vector<std::string> misuse_;
     FakeReceiverSettings last_;
-    std::vector<std::string> sent_, connection_, ptzLog_;
+    std::vector<std::string> sent_, connection_, ptzLog_, ptzTargets_;
     std::pair<bool, bool> tally_{false, false};
 };
 
@@ -457,15 +466,12 @@ FAKE_EXPORT int NDIlib_recv_get_no_connections(NDIlib_recv_instance_t) { return 
 FAKE_EXPORT const char* NDIlib_recv_get_web_control(NDIlib_recv_instance_t) { return fake().webControl(); }
 
 FAKE_EXPORT bool NDIlib_recv_ptz_is_supported(NDIlib_recv_instance_t) { return fake().ptzSupported(); }
-FAKE_EXPORT bool NDIlib_recv_ptz_pan_tilt_speed(NDIlib_recv_instance_t, float x, float y) {
-    fake().ptz("panTilt " + std::to_string(x) + " " + std::to_string(y));
-    return true;
+FAKE_EXPORT bool NDIlib_recv_ptz_pan_tilt_speed(NDIlib_recv_instance_t p, float x, float y) {
+    return fake().ptz(p, "panTilt " + std::to_string(x) + " " + std::to_string(y));
 }
-FAKE_EXPORT bool NDIlib_recv_ptz_zoom_speed(NDIlib_recv_instance_t, float x) {
-    fake().ptz("zoom " + std::to_string(x));
-    return true;
+FAKE_EXPORT bool NDIlib_recv_ptz_zoom_speed(NDIlib_recv_instance_t p, float x) {
+    return fake().ptz(p, "zoom " + std::to_string(x));
 }
-FAKE_EXPORT bool NDIlib_recv_ptz_recall_preset(NDIlib_recv_instance_t, int n, float speed) {
-    fake().ptz("recall " + std::to_string(n) + " " + std::to_string(speed));
-    return true;
+FAKE_EXPORT bool NDIlib_recv_ptz_recall_preset(NDIlib_recv_instance_t p, int n, float speed) {
+    return fake().ptz(p, "recall " + std::to_string(n) + " " + std::to_string(speed));
 }

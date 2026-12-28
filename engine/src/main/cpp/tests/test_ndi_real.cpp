@@ -219,3 +219,35 @@ TEST(real_audio_metadata_and_tally) {
     for (const std::string& m : r.metadata) hello = hello || m.find("<hello") != std::string::npos;
     CHECK(hello);
 }
+
+TEST(real_camera_hears_the_last_command) {
+    auto rt = runtime();
+    NdiSender camera("camera");
+    camera.introduce("<ndi_capabilities ntk_ptz=\"true\" web_control=\"http://192.0.2.1/\"/>");
+    for (int round = 0; round < 5; ++round) {
+        Recorder r;
+        NdiReceiver::Options o;
+        o.source = {camera.name, camera.url};
+        auto receiver = NdiReceiver::create(rt, o, r);
+        const int64_t start = nowNs();
+        while (!receiver->health().ptzSupported && nowNs() - start < 5 * kNsPerSec) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        REQUIRE(receiver->health().ptzSupported);
+        CHECK_EQ(receiver->health().webControlUrl, std::string("http://192.0.2.1/"));
+
+        const auto hears = [&](const std::string& what) {
+            const int64_t since = nowNs();
+            while (nowNs() - since < 2 * kNsPerSec) {
+                const std::string xml = camera.hear(200);
+                if (!xml.empty()) std::printf("    after %.1f ms: %s\n", nsToMs(nowNs() - since), xml.c_str());
+                if (xml.find(what) != std::string::npos) return true;
+            }
+            return false;
+        };
+        CHECK(receiver->sendPtz({PtzCommand::Kind::ZoomSpeed, 0.5f}));
+        CHECK(hears("zoom_speed=\"0.5"));
+        // Stopping it is the last thing that happens before the connection is closed.
+        CHECK(receiver->sendPtz({PtzCommand::Kind::ZoomSpeed, 0}));
+        receiver.reset();
+        CHECK(hears("zoom_speed=\"0.0"));
+    }
+}

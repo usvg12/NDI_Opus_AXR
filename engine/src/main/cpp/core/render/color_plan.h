@@ -38,6 +38,7 @@ struct PictureSettings {
     // For ordinary displays, which cannot tell the eyes apart and have nothing behind the picture.
     bool singleEye = false;  ///< Leave out the second eye.
     bool opaque = false;     ///< Show black where the picture is transparent.
+    bool exactSize = false;  ///< Fill the pixels of the view one by one.
     bool deinterlace = true;
     bool dither = true;
 

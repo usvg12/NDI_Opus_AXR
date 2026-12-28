@@ -98,11 +98,10 @@ void Player::setActive(bool active) {
 }
 
 void Player::hold() {
-    std::unique_lock lock(mutex_);
+    std::lock_guard lock(mutex_);
     wanted_.held = true;
-    const uint64_t request = ++requests_;
+    ++requests_;
     wake_.notify_all();
-    settled_.wait_for(lock, std::chrono::seconds(5), [&] { return handled_ >= request || worker_.stopping(); });
 }
 
 void Player::release() {
@@ -112,11 +111,23 @@ void Player::release() {
     wake_.notify_all();
 }
 
+void Player::settle() {
+    std::unique_lock lock(mutex_);
+    const uint64_t request = requests_;
+    // Closing a connection takes a moment, but never this long.
+    settled_.wait_for(lock, std::chrono::seconds(5), [&] { return handled_ >= request || worker_.stopping(); });
+}
+
+bool Player::Wanted::mustWait() const { return held && !testPatternFromUrl(source.url); }
+
 void Player::sendPtz(const PtzCommand& command) {
     std::lock_guard lock(mutex_);
+    const uint64_t ticket = wanted_.openTicket;
     // Speeds supersede one another: if the control thread is busy, only the last one matters.
-    std::erase_if(ptz_, [&](const PtzCommand& c) { return c.kind == command.kind; });
-    ptz_.push_back(command);
+    if (command.isSpeed()) {
+        std::erase_if(steering_, [&](const Steering& s) { return s.command.kind == command.kind && s.openTicket == ticket; });
+    }
+    steering_.push_back({command, ticket});
     wake_.notify_all();
 }
 
@@ -145,7 +156,8 @@ PlayerStats Player::stats() const {
     }
     s.receivedPerSecond = videoRate_.perSecond(nowNs());
     s.arrivalJitterMs = arrivalJitter_.summarize();
-    s.pacingDelayMs = static_cast<double>(pacingDelayMs_.load(std::memory_order_relaxed));
+    // The pacer works out its delay all the time, but only smooth mode makes anybody wait.
+    if (smooth_.load(std::memory_order_relaxed)) s.pacingDelayMs = static_cast<double>(pacingDelayMs_.load(std::memory_order_relaxed));
     return s;
 }
 
@@ -165,40 +177,39 @@ void Player::setState(PlayerState state, std::string error) {
 void Player::run() {
     while (!worker_.stopping()) {
         Wanted next;
-        std::vector<PtzCommand> ptz;
+        std::vector<Steering> steering;
         uint64_t request;
         bool retry;
         {
             std::unique_lock lock(mutex_);
-            const auto called = [&] { return worker_.stopping() || requests_ != handled_ || retry_ || attention_ || !ptz_.empty(); };
+            const auto called = [&] { return worker_.stopping() || requests_ != handled_ || retry_ || attention_ || !steering_.empty(); };
             if (stream_ || retryAtNs_ != 0) wake_.wait_for(lock, kTick, called);
             else wake_.wait(lock, called);  // Nothing to supervise.
             if (worker_.stopping()) break;
             next = wanted_;
             request = requests_;
-            ptz.swap(ptz_);
+            steering.swap(steering_);
             retry = std::exchange(retry_, false);
             attention_ = false;
         }
 
+        steer(steering);  // While the camera that some of it may be meant for is still there.
         if (!(next == applied_)) {
             const Wanted before = std::exchange(applied_, next);
             const PlaybackOptions &was = before.options, &now = next.options;
             const bool sameSource = before.openTicket == next.openTicket;
             // Everything else can be changed without touching the connection.
-            const bool restart = !sameSource || before.active != next.active || before.held != next.held || was.precision != now.precision ||
+            const bool restart = !sameSource || before.active != next.active || before.mustWait() != next.mustWait() || was.precision != now.precision ||
                                  was.preview != now.preview || was.audio != now.audio;
             smooth_.store(now.smooth, std::memory_order_relaxed);
             if (was.precision != now.precision) reducedPrecision_ = false;
             if (restart) startStream(sameSource);
-            else if (stream_ && (was.tallyProgram != now.tallyProgram || was.tallyPreview != now.tallyPreview)) {
+            if (!sameSource) steer(steering);
+            if (!restart && stream_ && (was.tallyProgram != now.tallyProgram || was.tallyPreview != now.tallyPreview)) {
                 stream_->setTally(now.tallyProgram, now.tallyPreview);
             }
-        } else if (retry && applied_.open && applied_.active && !applied_.held && (!stream_ || lostNs_ != 0)) {
+        } else if (retry && applied_.open && applied_.active && !applied_.mustWait() && (!stream_ || lostNs_ != 0)) {
             startStream(true);
-        }
-        for (const PtzCommand& command : ptz) {
-            if (stream_) stream_->sendPtz(command);
         }
         supervise();
 
@@ -211,7 +222,22 @@ void Player::run() {
     settled_.notify_all();
 }
 
+void Player::steer(const std::vector<Steering>& commands) {
+    for (const auto& [command, ticket] : commands) {
+        if (!stream_ || ticket != applied_.openTicket) continue;
+        stream_->sendPtz(command);
+        if (!command.isSpeed()) continue;
+        std::erase_if(moving_, [&](const PtzCommand& c) { return c.kind == command.kind; });
+        if (command.x != 0 || command.y != 0) moving_.push_back(command);
+    }
+}
+
 void Player::stopStream() {
+    if (stream_) {
+        // A camera does not stop by itself, and from now on nobody is at the controls.
+        for (const PtzCommand& c : moving_) stream_->sendPtz({c.kind, 0, 0, 0});
+    }
+    moving_.clear();
     stream_.reset();  // No callback runs after this.
     monitor_.reset();
     pacer_.reset();
@@ -247,7 +273,7 @@ void Player::startStream(bool sameSource) {
         });
     }
     if (!applied_.open) return setState(PlayerState::Idle);
-    if (!applied_.active || applied_.held) {
+    if (!applied_.active || applied_.mustWait()) {
         // A frame that is still waiting to be shown keeps its receiver, and so the connection, alive.
         video_.releasePending();
         return setState(applied_.active ? PlayerState::Connecting : PlayerState::Paused);

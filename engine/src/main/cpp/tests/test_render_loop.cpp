@@ -130,6 +130,34 @@ TEST(sizer_follows_the_view) {
     CHECK_EQ(squeezed.height, 1080);
 }
 
+TEST(sizer_matches_a_flat_display_exactly) {
+    OutputSizer s;
+    int64_t now = kNsPerSec;
+    CHECK((s.update({1920, 1080}, {1701, 957}, 1, 1, now, true) == EyeSize{1701, 957}));
+    CHECK((OutputSizer().update({640, 360}, {2560, 1440}, 1, 1, now, true) == EyeSize{2560, 1440}));
+    CHECK((OutputSizer().update({1920, 1080}, {}, 1, 1, now, true) == EyeSize{1920, 1080}));
+    // However small the difference, once the window keeps still.
+    CHECK((s.update({1920, 1080}, {1703, 958}, 1, 1, now, true) == EyeSize{1701, 957}));
+    CHECK((s.update({1920, 1080}, {1703, 958}, 1, 1, now + OutputSizer::kSettleNs, true) == EyeSize{1703, 958}));
+    // Moving to a headset and back means new buffers anyway.
+    CHECK((s.update({1920, 1080}, {1703, 958}, 1, 1, now, false) == EyeSize{1920, 1080}));
+    CHECK((s.update({1920, 1080}, {1703, 958}, 1, 1, now, true) == EyeSize{1703, 958}));
+    s.setLimits({1024, 1024, 8'000'000});
+    s.restart();
+    const EyeSize limited = s.update({1920, 1080}, {1703, 958}, 1, 1, now, true);
+    CHECK_EQ(limited.width, 1024);
+    CHECK_NEAR(static_cast<double>(limited.width) / limited.height, 1703.0 / 958, 0.01);
+}
+
+TEST(sizer_takes_the_right_size_at_once_for_a_new_surface) {
+    OutputSizer s;
+    s.update({3840, 2160}, {1200, 675}, 1, 1, 0);
+    CHECK(s.update({3840, 2160}, {3300, 1856}, 1, 1, 1).width < 2000);
+    s.restart();
+    CHECK_EQ(s.update({3840, 2160}, {3300, 1856}, 1, 1, 2).width, 3840);
+    CHECK_EQ(s.pendingUntilNs(), 0);
+}
+
 TEST(sizer_respects_limits) {
     OutputSizer s;
     s.setLimits({4096, 4096, 8'000'000});

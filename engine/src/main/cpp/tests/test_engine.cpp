@@ -191,6 +191,51 @@ TEST(engine_restarts_the_runtime_while_playing) {
     engine.reset();
 }
 
+TEST(engine_viewers_wait_for_the_runtime) {
+    lptest::FakeNdiHarness ndi;
+    ndi.runtime.reset();
+    const NdiSource camera = {"STUDIO (Camera 1)", "10.0.0.5:5961"};
+    auto engine = Engine::create(testConfig());
+
+    // At the start of the app, with the screens of the last time: nobody can say yet that there is no runtime.
+    const auto saved = engine->createViewer(), pattern = engine->createViewer();
+    saved->player().open(camera);
+    pattern->player().open({"Pattern", testPatternUrl(TestPattern::Motion)});
+    CHECK(eventually([&] { return pattern->player().info().state == PlayerState::Live; }));
+    CHECK(eventually([&] { return saved->player().info().state == PlayerState::Connecting; }));
+    CHECK_EQ(ndi.fake->receiversCreated(), 0);
+    const double uptime = pattern->player().stats().uptimeSeconds;
+    CHECK(engine->start({LP_FAKE_NDI_PATH}, {}) == NdiRuntime::LoadStatus::Ok);
+    CHECK(eventually([&] { return ndi.fake->receiversCreated() == 1; }));
+    CHECK(pattern->player().info().state == PlayerState::Live);  // It has not been interrupted.
+    CHECK(pattern->player().stats().uptimeSeconds >= uptime);
+
+    // Viewers that come and go while the runtime is being replaced again and again.
+    std::atomic<bool> done{false};
+    std::thread admin([&] {
+        for (int i = 0; i < 25; ++i) {
+            Engine::Network network;
+            network.ndi.extraIps = i % 2 ? "10.0.0.5" : "10.0.0.6";
+            CHECK(engine->start({LP_FAKE_NDI_PATH}, network) == NdiRuntime::LoadStatus::Ok);
+        }
+        done = true;
+    });
+    std::vector<std::shared_ptr<Viewer>> viewers;
+    while (!done) {
+        viewers.push_back(engine->createViewer());
+        viewers.back()->player().open(camera);
+        if (viewers.size() > 6) viewers.erase(viewers.begin());
+        std::this_thread::sleep_for(std::chrono::microseconds(300));
+    }
+    admin.join();
+    // Every one of them has got its receiver, and none has given up.
+    for (const auto& viewer : viewers) {
+        viewer->player().settle();
+        CHECK(viewer->player().info().state == PlayerState::Connecting);
+    }
+    CHECK_EQ(ndi.fake->liveReceivers(), static_cast<int>(viewers.size()) + 1);
+}
+
 TEST(engine_can_be_taken_apart_in_any_order) {
     lptest::FakeNdiHarness ndi;
     ndi.runtime.reset();
