@@ -62,7 +62,7 @@ private:
 };
 
 /// Events per second, measured from event times rather than by counting in fixed windows, so it settles on
-/// the true rate within a few events and drops to zero when events stop.
+/// the true rate within a few events, however slow they are, and drops to zero when events stop.
 class RateMeter {
 public:
     void tick(int64_t timeNs) {
@@ -81,12 +81,12 @@ public:
         std::lock_guard lock(mutex_);
         if (count_ < 2) return 0;
         const int64_t newest = at(0);
-        if (nowNs - newest > kWindowNs) return 0;
-        std::size_t n = 1;
-        int64_t oldest = newest;
-        while (n < count_ && newest - at(n) <= kWindowNs) oldest = at(n++);
-        const int64_t span = newest - oldest;
-        return span > 0 ? static_cast<double>(n - 1) * 1e9 / static_cast<double>(span) : 0;
+        std::size_t n = 2;  // Slow ones may be further apart than the window is long.
+        while (n < count_ && newest - at(n) <= kWindowNs) ++n;
+        const double interval = static_cast<double>(newest - at(n - 1)) / static_cast<double>(n - 1);
+        const auto quiet = static_cast<double>(nowNs - newest);
+        if (quiet > std::max(static_cast<double>(kWindowNs), 2 * interval)) return 0;
+        return interval > 0 ? 1e9 / interval : 0;
     }
 
 private:

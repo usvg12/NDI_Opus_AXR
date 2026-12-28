@@ -163,6 +163,13 @@ TEST(rate_meter_measures_and_goes_quiet) {
     for (int i = 0; i < 100; ++i) m.tick(t += 16'683'333);
     CHECK_NEAR(m.perSecond(t), 59.94, 0.01);
     CHECK_EQ(m.perSecond(t + 2 * kNsPerSec), 0.0);
+    // Some sources only send when something changes.
+    m.tick(t += 4 * kNsPerSec);
+    CHECK_NEAR(m.perSecond(t), 0.25, 0.001);
+    CHECK_NEAR(m.perSecond(t + 7 * kNsPerSec), 0.25, 0.001);
+    CHECK_EQ(m.perSecond(t + 9 * kNsPerSec), 0.0);
+    m.tick(t += 10'000'000);
+    CHECK_NEAR(m.perSecond(t), 100, 0.01);
 }
 
 TEST(worker_wakes_promptly_when_stopped) {
