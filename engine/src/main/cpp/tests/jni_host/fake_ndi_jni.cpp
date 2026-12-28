@@ -1,6 +1,7 @@
 #include <dlfcn.h>
 #include <jni.h>
 
+#include <cstddef>
 #include <sstream>
 #include <string>
 #include <utility>
