@@ -58,7 +58,7 @@ data class ScreenState(
 class Screen internal constructor(
     private val receiver: Receiver,
     source: NdiSource,
-    widthDp: Float,
+    sizeDp: Float,
     /** Where it stands among the others. It keeps its place when they are closed. */
     val slot: Int,
 ) {
@@ -75,8 +75,8 @@ class Screen internal constructor(
             ScreenState(shown, current, settings.of(shown), settings.detectFormat)
         }.stateIn(scope, SharingStarted.Eagerly, initialState(source))
 
-    /** Of the picture, in Full Space. */
-    val widthDp = MutableStateFlow(widthDp)
+    /** In Full Space: how long the longer side of the picture is. */
+    val sizeDp = MutableStateFlow(sizeDp)
 
     /** Gives an audio track its place in the room. Null where there is no such thing. */
     val soundPlace = MutableStateFlow<((AudioTrack) -> Unit)?>(null)

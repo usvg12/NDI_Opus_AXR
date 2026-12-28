@@ -240,11 +240,37 @@ class SpatialAppTest {
         }
         send(ResizeEvent.ResizeState.START, 1280f)
         send(ResizeEvent.ResizeState.ONGOING, 1500f)
-        assertThat(screen.widthDp.value).isEqualTo(1280f)
+        assertThat(screen.sizeDp.value).isEqualTo(1280f)
         send(ResizeEvent.ResizeState.END, 1800f)
-        assertThat(screen.widthDp.value).isWithin(2f).of(1800f)
+        assertThat(screen.sizeDp.value).isWithin(2f).of(1800f)
         assertThat((picture().shape as SurfaceEntity.Shape.Quad).extents.width).isWithin(0.01f).of(1800 * node("screen 0").density.density / perMeter)
-        assertThat(device.receiver.store.settings.value.screens.single().widthDp).isWithin(2f).of(1800f)
+        assertThat(device.receiver.store.settings.value.screens.single().sizeDp).isWithin(2f).of(1800f)
+    }
+
+    @Test fun `a portrait picture is as high as others are wide`() {
+        open("Camera 1")
+        device.ndi.startSending(width = 1080, height = 1920)
+        compose.until("the picture") { device.hasPicture }
+        fun size() = node("screen 0").run { size.width / density.density to size.height / density.density }
+        fun checkSize(width: Float, height: Float) = size().let {
+            assertThat(it.first).isWithin(2f).of(width)
+            assertThat(it.second).isWithin(2f).of(height)
+        }
+        checkSize(720f, 1280f)
+        press("Place")
+        press("Small")
+        checkSize(360f, 640f)
+        press("Pixel for pixel")
+        // As large as a landscape picture with as many pixels.
+        assertThat(fieldOfView(device.selected!!.sizeDp.value)).isWithin(1f).of(54.5f)
+
+        val tester = scene.createTester<ResizableComponentTester>(component<ResizableComponent>("screen 0"))
+        val meters = 1600 * node("screen 0").density.density / session.scene.virtualPixelDensity.pixelsPerMeter
+        for (state in listOf(ResizeEvent.ResizeState.START, ResizeEvent.ResizeState.END)) {
+            tester.triggerOnResizeEvent(ResizeEvent(picture(), state, FloatSize3d(meters * 9 / 16, meters, 0f)))
+            compose.waitForIdle()
+        }
+        checkSize(900f, 1600f)
     }
 
     @Test fun `several screens side by side`() {
@@ -332,12 +358,12 @@ class SpatialAppTest {
         val slider = compose.onNode(hasContentDescription("Size") and SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
         slider.performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { set -> check(set(2000f)) }
         compose.waitForIdle()
-        assertThat(device.selected!!.widthDp.value).isWithin(1f).of(2000f)
+        assertThat(device.selected!!.sizeDp.value).isWithin(1f).of(2000f)
         press("Small")
-        assertThat(device.selected!!.widthDp.value).isEqualTo(640f)
+        assertThat(device.selected!!.sizeDp.value).isEqualTo(640f)
         press("Pixel for pixel")
         // 1920 pixels where the display has 1.47 times 1267 for something as wide as it is far away.
-        assertThat(fieldOfView(device.selected!!.widthDp.value)).isWithin(1f).of(54.5f)
+        assertThat(fieldOfView(device.selected!!.sizeDp.value)).isWithin(1f).of(54.5f)
     }
 
     @Test fun `knows how large the picture appears once it may track the head`() {

@@ -89,12 +89,12 @@ private fun Adjust(screen: Screen, receiver: Receiver, ui: UiState, actions: Act
 @Composable
 private fun Place(screen: Screen, receiver: Receiver, ui: UiState, actions: Actions, modifier: Modifier) {
     val state by screen.state.collectAsStateWithLifecycle()
-    val width by screen.widthDp.collectAsStateWithLifecycle()
+    val size by screen.sizeDp.collectAsStateWithLifecycle()
     val settings by receiver.store.settings.collectAsStateWithLifecycle()
     PlacePane(
-        widthDp = width,
-        onWidth = { screen.widthDp.value = it },
-        nativeWidthDp = state.nativeWidthDp,
+        sizeDp = size,
+        onSize = { screen.sizeDp.value = it },
+        nativeSizeDp = state.nativeSizeDp,
         onRecenter = ui::recenter,
         follow = ui.following,
         followRefused = ui.trackingRefused,

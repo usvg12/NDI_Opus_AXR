@@ -24,11 +24,11 @@ class Stage internal constructor(private val receiver: Receiver) {
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun saveOpenScreens() = _state.flatMapLatest { state ->
         if (state.screens.isEmpty()) flowOf(emptyList())
-        else combine(state.screens.map { s -> combine(s.state, s.widthDp) { shown, width -> SavedScreen(shown.source, width) } }) { it.toList() }
+        else combine(state.screens.map { s -> combine(s.state, s.sizeDp) { shown, size -> SavedScreen(shown.source, size) } }) { it.toList() }
     }.collectLatest { open -> receiver.store.update { it.copy(screens = open) } }
 
     init {
-        receiver.store.settings.value.screens.take(MAX_SCREENS).forEach { add(it.source, it.widthDp) }
+        receiver.store.settings.value.screens.take(MAX_SCREENS).forEach { add(it.source, it.sizeDp) }
         select(state.value.screens.firstOrNull())
         receiver.scope.launch { saveOpenScreens() }
     }
@@ -44,13 +44,13 @@ class Stage internal constructor(private val receiver: Receiver) {
                 if (!showing.state.value.viewer.shown) showing.show(source)
             }
             selected != null && !(onNewScreen && canAdd) -> selected.show(source)
-            else -> select(add(source, DEFAULT_SCREEN_WIDTH))
+            else -> select(add(source, DEFAULT_SCREEN_SIZE))
         }
     }
 
-    private fun add(source: NdiSource, widthDp: Float): Screen {
+    private fun add(source: NdiSource, sizeDp: Float): Screen {
         val taken = state.value.screens.map { it.slot }
-        val screen = Screen(receiver, source, widthDp, slot = (0 until MAX_SCREENS).first { it !in taken })
+        val screen = Screen(receiver, source, sizeDp, slot = (0 until MAX_SCREENS).first { it !in taken })
         _state.value = state.value.copy(screens = state.value.screens + screen)
         return screen
     }

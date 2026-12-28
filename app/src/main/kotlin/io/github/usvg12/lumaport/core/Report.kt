@@ -21,7 +21,7 @@ data class Report(
     val screens: List<ScreenReport>,
 ) {
     @Serializable
-    data class ScreenReport(val id: Int, val widthDp: Float, val flatDisplay: Boolean, val settings: JsonElement, val stats: ViewerStats)
+    data class ScreenReport(val id: Int, val sizeDp: Float, val flatDisplay: Boolean, val settings: JsonElement, val stats: ViewerStats)
 
     override fun toString() = json.encodeToString(serializer(), this)
 
@@ -40,7 +40,7 @@ data class Report(
             audioRoute = receiver.store.settings.value.audioRoute,
             engine = receiver.engine.state.value,
             screens = receiver.stage.state.value.screens.map {
-                ScreenReport(it.id, it.widthDp.value, it.flatDisplay, Json.parseToJsonElement(it.viewer.describeSettings().ifEmpty { "{}" }), it.viewer.stats())
+                ScreenReport(it.id, it.sizeDp.value, it.flatDisplay, Json.parseToJsonElement(it.viewer.describeSettings().ifEmpty { "{}" }), it.viewer.stats())
             },
         )
     }

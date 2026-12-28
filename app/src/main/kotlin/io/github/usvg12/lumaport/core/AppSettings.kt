@@ -50,10 +50,10 @@ data class SourceSettings(
 )
 
 @Serializable
-data class SavedScreen(val source: NdiSource, val widthDp: Float = DEFAULT_SCREEN_WIDTH)
+data class SavedScreen(val source: NdiSource, val sizeDp: Float = DEFAULT_SCREEN_SIZE)
 
 /** At the distance and scale at which Android XR first places an app, this fills about 58 degrees. */
-const val DEFAULT_SCREEN_WIDTH = 1280f
+const val DEFAULT_SCREEN_SIZE = 1280f
 
 /** What there is to see around the screens. */
 @Serializable

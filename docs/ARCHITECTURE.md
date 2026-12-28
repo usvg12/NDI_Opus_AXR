@@ -170,7 +170,8 @@ lifted, the panel is closed, the source is changed or the app goes away.
 The picture is a `SurfaceEntity`: the engine draws straight into its surface, and the system shows it with nothing in
 between. Controls are Compose panels around it, on a sphere that is nearer to the user than any point of the screen, so that
 the picture can never hide them. Distances follow one rule: Android XR scales an app with its distance so that one dp always
-covers the same angle. The layout can therefore reason in degrees (`Spots.kt`).
+covers the same angle. The layout can therefore reason in degrees (`Spots.kt`). The size of a screen is the length of its
+longer side: a portrait picture is as high as a landscape one is wide, and does not tower above the user.
 
 A surface must outlive every use of it by the engine. `setSurface(null)` returns only when the render thread has let go, and
 the app calls it from a modifier's `onDetach`, because Compose effects run only after the entity is gone.

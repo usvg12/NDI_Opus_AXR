@@ -63,14 +63,15 @@ import io.github.usvg12.lumaport.ui.Actions
 import io.github.usvg12.lumaport.ui.AdjustTab
 import io.github.usvg12.lumaport.ui.ControlBar
 import io.github.usvg12.lumaport.ui.LumaPortTheme
-import io.github.usvg12.lumaport.ui.MAX_SCREEN_WIDTH
-import io.github.usvg12.lumaport.ui.MIN_SCREEN_WIDTH
+import io.github.usvg12.lumaport.ui.MAX_SCREEN_SIZE
+import io.github.usvg12.lumaport.ui.MIN_SCREEN_SIZE
 import io.github.usvg12.lumaport.ui.MessageCard
 import io.github.usvg12.lumaport.ui.Panel
 import io.github.usvg12.lumaport.ui.PanelContent
 import io.github.usvg12.lumaport.ui.UiState
 import io.github.usvg12.lumaport.ui.asName
 import io.github.usvg12.lumaport.ui.messageFor
+import io.github.usvg12.lumaport.ui.screenSize
 import io.github.usvg12.lumaport.ui.tallyColor
 
 private const val PANEL_WIDTH = 560f
@@ -111,9 +112,9 @@ private val ScreenState.immersive get() = projection != Projection.Flat && viewe
 
 @Composable
 private fun Screen.size(): Pair<Float, Float> {
-    val width by widthDp.collectAsStateWithLifecycle()
+    val size by sizeDp.collectAsStateWithLifecycle()
     val state by state.collectAsStateWithLifecycle()
-    return width to width / state.aspectRatio
+    return screenSize(size, state.aspectRatio)
 }
 
 /** Where everything stands: where the system puts the app, or wherever the user goes. */
@@ -158,19 +159,21 @@ private fun RoomScreen(
         movable = true
     }
     val density = LocalDensity.current
+    fun limit(size: Float) = screenSize(size, state.aspectRatio).let { (x, y) -> DpVolumeSize(x.dp, y.dp, 0.dp) }
     val modifier = if (immersive) {
         SubspaceModifier.absoluteOffset(z = VIEWING_DISTANCE.dp).requiredSize(0.dp)  // The user is in the middle of it.
     } else {
         SubspaceModifier.at(spot)
             .then(if (movable) SubspaceModifier.movable(movePolicy = MovePolicy.system(scaleWithDistance = true)) else SubspaceModifier)
             .resizable(
-                minimumSize = DpVolumeSize(MIN_SCREEN_WIDTH.dp, 0.dp, 0.dp),
-                maximumSize = DpVolumeSize(MAX_SCREEN_WIDTH.dp, (MAX_SCREEN_WIDTH / state.aspectRatio).dp, 0.dp),
+                minimumSize = limit(MIN_SCREEN_SIZE),
+                maximumSize = limit(MAX_SCREEN_SIZE),
                 maintainAspectRatio = true,
                 resizePolicy = ResizePolicy.custom { event ->
                     // While it lasts, the system hides the screen and draws an outline instead.
                     if (event.type == SpatialResizeEventType.End) {
-                        screen.widthDp.value = with(density) { event.size.width.toDp() }.value.coerceIn(MIN_SCREEN_WIDTH, MAX_SCREEN_WIDTH)
+                        val longer = with(density) { maxOf(event.size.width, event.size.height).toDp() }.value
+                        screen.sizeDp.value = longer.coerceIn(MIN_SCREEN_SIZE, MAX_SCREEN_SIZE)
                     }
                 },
             )

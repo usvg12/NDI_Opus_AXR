@@ -15,8 +15,12 @@ import io.github.usvg12.lumaport.engine.StereoLayout
 import kotlin.math.atan
 import kotlin.math.roundToInt
 
-const val MIN_SCREEN_WIDTH = 320f
-const val MAX_SCREEN_WIDTH = 3000f
+const val MIN_SCREEN_SIZE = 320f
+const val MAX_SCREEN_SIZE = 3000f
+
+/** Width and height. A size is that of the longer side, so that a portrait screen is like any other, only turned. */
+fun screenSize(sizeDp: Float, aspectRatio: Float): Pair<Float, Float> =
+    if (aspectRatio >= 1) sizeDp to sizeDp / aspectRatio else sizeDp * aspectRatio to sizeDp
 
 // Android XR lays apps out so that, seen from where they first appear, one dp is as wide as 0.868 mm at one metre.
 private const val METERS_PER_DP = 0.000868f
@@ -33,20 +37,20 @@ fun fieldOfView(widthDp: Float): Float = Math.toDegrees(2.0 * atan(widthDp * MET
 fun pixelsCovered(widthDp: Float): Float = widthDp * METERS_PER_DP * PIXELS_PER_METER * TYPICAL_DENSITY
 const val TYPICAL_DENSITY = 1.3f
 
-/** Width at which one pixel of the source covers one pixel in the middle of the display. */
-val ScreenState.nativeWidthDp: Float?
+/** Size at which one pixel of the source covers one pixel in the middle of the display. */
+val ScreenState.nativeSizeDp: Float?
     get() = viewer.video?.let { video ->
-        val width = if (layout == StereoLayout.SideBySide) video.width / 2 else video.width
-        width / (METERS_PER_DP * PIXELS_PER_METER * MIDDLE_DENSITY)
+        val width = (if (layout == StereoLayout.SideBySide) video.width / 2 else video.width) / (METERS_PER_DP * PIXELS_PER_METER * MIDDLE_DENSITY)
+        if (aspectRatio >= 1) width else width / aspectRatio
     }
 
 /** The surroundings of the picture, and its size and place in them. */
 @Composable
 fun PlacePane(
-    widthDp: Float,
-    onWidth: (Float) -> Unit,
-    /** Width at which one pixel of the source covers one pixel of the display, or null if there is no picture. */
-    nativeWidthDp: Float?,
+    sizeDp: Float,
+    onSize: (Float) -> Unit,
+    /** Size at which one pixel of the source covers one pixel of the display, or null if there is no picture. */
+    nativeSizeDp: Float?,
     onRecenter: () -> Unit,
     follow: Boolean,
     followRefused: Boolean,
@@ -63,17 +67,17 @@ fun PlacePane(
     } else {
         // This panel is attached to the screen. If the size changed while the slider is held, the slider would move
         // away from under the hand that holds it.
-        var chosen by remember(widthDp) { mutableFloatStateOf(widthDp) }
+        var chosen by remember(sizeDp) { mutableFloatStateOf(sizeDp) }
         SliderSetting(
-            stringResource(R.string.screen_size), chosen, MIN_SCREEN_WIDTH..MAX_SCREEN_WIDTH, chosen,
-            { "${fieldOfView(it).roundToInt()}°" }, { chosen = it }, onFinished = { onWidth(chosen) },
+            stringResource(R.string.screen_size), chosen, MIN_SCREEN_SIZE..MAX_SCREEN_SIZE, chosen,
+            { "${fieldOfView(it).roundToInt()}°" }, { chosen = it }, onFinished = { onSize(chosen) },
         )
         Buttons {
-            ActionButton(stringResource(R.string.size_small)) { onWidth(640f) }
-            ActionButton(stringResource(R.string.size_medium)) { onWidth(1280f) }
-            ActionButton(stringResource(R.string.size_large)) { onWidth(1920f) }
-            if (nativeWidthDp != null) {
-                ActionButton(stringResource(R.string.size_native)) { onWidth(nativeWidthDp.coerceIn(MIN_SCREEN_WIDTH, MAX_SCREEN_WIDTH)) }
+            ActionButton(stringResource(R.string.size_small)) { onSize(640f) }
+            ActionButton(stringResource(R.string.size_medium)) { onSize(1280f) }
+            ActionButton(stringResource(R.string.size_large)) { onSize(1920f) }
+            if (nativeSizeDp != null) {
+                ActionButton(stringResource(R.string.size_native)) { onSize(nativeSizeDp.coerceIn(MIN_SCREEN_SIZE, MAX_SCREEN_SIZE)) }
             }
             ActionButton(stringResource(R.string.recenter), onRecenter)
         }
