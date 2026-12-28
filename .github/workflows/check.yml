@@ -32,6 +32,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang glslc ninja-build mesa-vulkan-drivers vulkan-validationlayers libvulkan-dev
+          sudo locale-gen de_DE.UTF-8  # A country with a decimal comma.
       - name: Build
         run: |
           cmake -S engine/src/main/cpp -B build/host -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DLP_WERROR=ON -DLP_SANITIZE="${{ matrix.sanitize }}"

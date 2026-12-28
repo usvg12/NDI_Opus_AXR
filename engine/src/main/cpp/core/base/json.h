@@ -1,8 +1,9 @@
 #pragma once
 
+#include <charconv>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -38,9 +39,10 @@ public:
     JsonWriter& value(uint64_t v) { return raw(std::to_string(v)); }
     JsonWriter& value(double v) {
         if (!std::isfinite(v)) return raw("null");
+        // Not with printf, which writes a decimal comma where people do. Java tells the C library where that is.
         char buffer[32];
-        std::snprintf(buffer, sizeof buffer, "%.6g", v);
-        return raw(buffer);
+        const char* end = std::to_chars(buffer, buffer + sizeof buffer, v, std::chars_format::general, 6).ptr;
+        return raw(std::string_view(buffer, static_cast<std::size_t>(end - buffer)));
     }
 
     template <class T>

@@ -1,5 +1,7 @@
 #include "core/base/json.h"
 
+#include <cstdio>
+
 #include "core/base/unicode.h"
 
 namespace lp {

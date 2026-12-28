@@ -1,5 +1,6 @@
 #include <atomic>
 #include <chrono>
+#include <clocale>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -50,6 +51,19 @@ TEST(json_non_finite_numbers_become_null) {
     JsonWriter j;
     j.beginArray().value(std::nan("")).value(1.0 / 0.0).value(-0.5).endArray();
     CHECK_EQ(j.str(), std::string("[null,null,-0.5]"));
+}
+
+TEST(json_numbers_are_the_same_in_every_country) {
+    const std::string before = std::setlocale(LC_ALL, nullptr);
+    bool comma = false;
+    for (const char* country : {"de_DE.UTF-8", "tr_TR.UTF-8", "fr_FR.UTF-8"}) {
+        comma = comma || (std::setlocale(LC_ALL, country) && std::localeconv()->decimal_point == std::string(","));
+    }
+    JsonWriter j;
+    j.beginArray().value(2.5).value(-1234.5678).value(1e-7).value(59.94).value(1e9).value(3.0).endArray();
+    std::setlocale(LC_ALL, before.c_str());
+    CHECK_EQ(j.str(), std::string("[2.5,-1234.57,1e-07,59.94,1e+09,3]"));
+    if (!comma) SKIP("no language with a decimal comma is installed here");
 }
 
 TEST(xml_finds_nested_elements_and_decodes_entities) {
