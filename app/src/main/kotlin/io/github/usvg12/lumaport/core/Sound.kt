@@ -60,6 +60,8 @@ class Sound internal constructor(private val receiver: Receiver, private val aud
     private suspend fun play(playing: Playing) {
         val (screen, route) = playing
         reclaim()
+        // Closing an output may take longer than the interface can wait, but the next must not begin before that.
+        val closing = NonCancellable + Dispatchers.IO
         when (route) {
             AudioRoute.Screen -> {
                 val track = TrackAudioOutput(screen.viewer, receiver.engine.audioRate)
@@ -68,7 +70,7 @@ class Sound internal constructor(private val receiver: Receiver, private val aud
                     screen.soundPlace.collect { track.setPlacement(it) }
                 } finally {
                     output = null
-                    withContext(NonCancellable + Dispatchers.IO) { track.close() }
+                    withContext(closing) { track.close() }
                 }
             }
             AudioRoute.Direct -> {
@@ -76,7 +78,7 @@ class Sound internal constructor(private val receiver: Receiver, private val aud
                 try {
                     awaitCancellation()
                 } finally {
-                    screen.viewer.setDirectAudio(false)
+                    withContext(closing) { screen.viewer.setDirectAudio(false) }
                 }
             }
         }
