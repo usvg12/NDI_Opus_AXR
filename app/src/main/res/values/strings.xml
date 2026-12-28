@@ -161,13 +161,13 @@
     <string name="smooth">Smooth motion</string>
     <string name="smooth_detail">Evens out irregular arrival at the cost of a little delay.</string>
     <string name="tally">Tally</string>
+    <string name="web_control">Open the source’s own settings</string>
     <string name="tally_detail">Tell the source that it is being watched, for instance to turn on the light of a camera.</string>
     <string name="tally_program">Report as on air</string>
     <string name="tally_preview">Report as in preview</string>
 
     <!-- Camera -->
     <string name="tab_camera">Camera</string>
-    <string name="no_ptz">This source is not a camera that can be controlled.</string>
     <string name="joystick">Pan and tilt. Drag to move the camera</string>
     <string name="zoom">Zoom</string>
     <string name="focus">Focus</string>
@@ -178,7 +178,6 @@
     <string name="store_preset">Store a position</string>
     <string name="store_preset_detail">Otherwise the numbers go to a stored position.</string>
     <string name="store_preset_now">Now choose the number to store the current position in.</string>
-    <string name="web_control">Open the source’s own settings</string>
 
     <!-- Details -->
     <string name="tab_details">Details</string>

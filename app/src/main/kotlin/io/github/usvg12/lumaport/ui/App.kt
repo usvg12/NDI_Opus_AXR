@@ -101,7 +101,7 @@ private fun rememberActions(receiver: Receiver, ui: UiState, inRoom: Boolean): A
             },
             openLink = { url ->
                 try {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+                    context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri().normalizeScheme()))
                 } catch (_: ActivityNotFoundException) {
                     // No browser. There is nothing we could do about it.
                 }

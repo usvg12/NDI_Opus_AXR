@@ -45,6 +45,9 @@ class FakeNdi(private val library: File) {
         order("connected 0")
     }
 
+    /** The source has a web page for its settings. */
+    fun offerWebPage(address: String) = order("web $address")
+
     fun sendMetadata(xml: String) = order("metadata $xml")
 
     /** What the camera has been told, oldest first. */

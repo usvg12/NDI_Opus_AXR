@@ -29,18 +29,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.usvg12.lumaport.R
-import io.github.usvg12.lumaport.core.ScreenState
 import io.github.usvg12.lumaport.engine.PtzCommand
 import kotlin.math.abs
 import kotlin.math.sign
 
 /** Remote control for a camera that can be moved over the network. */
 @Composable
-fun CameraTab(state: ScreenState, onCommand: (PtzCommand) -> Unit, onWebControl: (String) -> Unit) {
-    if (!state.viewer.ptz) {
-        Hint(stringResource(R.string.no_ptz))
-        return
-    }
+fun CameraTab(onCommand: (PtzCommand) -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Joystick(stringResource(R.string.joystick), Modifier.size(220.dp)) { x, y -> onCommand(PtzCommand.PanTilt(-x, -y)) }
     }
@@ -63,10 +58,6 @@ fun CameraTab(state: ScreenState, onCommand: (PtzCommand) -> Unit, onWebControl:
         }
     }
     SwitchSetting(stringResource(R.string.store_preset), storing, { storing = it }, stringResource(if (storing) R.string.store_preset_now else R.string.store_preset_detail))
-
-    if (state.viewer.webControl.isNotBlank()) {
-        ActionButton(stringResource(R.string.web_control)) { onWebControl(state.viewer.webControl) }
-    }
 }
 
 /** Fine control around the middle, full speed at the edge. */

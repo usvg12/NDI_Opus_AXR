@@ -94,8 +94,8 @@ fun AdjustPane(
                 AdjustTab.Format -> FormatTab(state, onChange)
                 AdjustTab.Cutout -> CutoutTab(state) { edit -> onChange { it.copy(cutout = edit(it.cutout)) } }
                 AdjustTab.Sound -> SoundTab(state, onChange, audioRoute, onAudioRoute)
-                AdjustTab.Signal -> SignalTab(state) { edit -> onChange { it.copy(playback = edit(it.playback)) } }
-                AdjustTab.Camera -> CameraTab(state, onPtz, onWebControl)
+                AdjustTab.Signal -> SignalTab(state, onWebControl) { edit -> onChange { it.copy(playback = edit(it.playback)) } }
+                AdjustTab.Camera -> CameraTab(onPtz)
                 AdjustTab.Details -> details()
             }
         }
@@ -249,11 +249,14 @@ private fun SoundTab(
 }
 
 @Composable
-private fun SignalTab(state: ScreenState, onChange: ((PlaybackSettings) -> PlaybackSettings) -> Unit) {
+private fun SignalTab(state: ScreenState, onWebControl: (String) -> Unit, onChange: ((PlaybackSettings) -> PlaybackSettings) -> Unit) {
     val p = state.settings.playback
     ChoiceSetting(
         stringResource(R.string.precision),
         listOf(Precision.Auto to stringResource(R.string.automatic), Precision.Best to stringResource(R.string.precision_best), Precision.Fastest to stringResource(R.string.precision_fastest)),
+    if (state.viewer.webControl.isNotBlank()) {
+        ActionButton(stringResource(R.string.web_control)) { onWebControl(state.viewer.webControl) }
+    }
         p.precision, { v -> onChange { it.copy(precision = v) } },
         stringResource(if (state.viewer.reducedPrecision) R.string.precision_reduced else R.string.precision_detail),
     )
