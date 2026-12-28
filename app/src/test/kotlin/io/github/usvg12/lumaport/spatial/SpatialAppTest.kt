@@ -1,0 +1,321 @@
+package io.github.usvg12.lumaport.spatial
+
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.xr.arcore.testing.ArCoreTestRule
+import androidx.xr.compose.subspace.node.SubspaceSemanticsInfo
+import androidx.xr.compose.testing.onSubspaceNodeWithTag
+import androidx.xr.runtime.DeviceTrackingMode
+import androidx.xr.runtime.Session
+import androidx.xr.runtime.math.FloatSize3d
+import androidx.xr.runtime.math.IntSize2d
+import androidx.xr.runtime.math.Matrix4
+import androidx.xr.runtime.math.Quaternion
+import androidx.xr.runtime.math.Vector3
+import androidx.xr.scenecore.Entity
+import androidx.xr.scenecore.InputEvent
+import androidx.xr.scenecore.InteractableComponent
+import androidx.xr.scenecore.MovableComponent
+import androidx.xr.scenecore.PerceivedResolutionResult
+import androidx.xr.scenecore.ResizableComponent
+import androidx.xr.scenecore.ResizeEvent
+import androidx.xr.scenecore.SpatialCapability
+import androidx.xr.scenecore.SpatialEnvironment
+import androidx.xr.scenecore.SurfaceEntity
+import androidx.xr.scenecore.scene
+import androidx.xr.scenecore.testing.InteractableComponentTester
+import androidx.xr.scenecore.testing.ResizableComponentTester
+import androidx.xr.scenecore.testing.SceneCoreTestRule
+import androidx.xr.scenecore.testing.SurfaceEntityTester
+import com.google.common.truth.Truth.assertThat
+import io.github.usvg12.lumaport.AppRule
+import io.github.usvg12.lumaport.MainActivity
+import io.github.usvg12.lumaport.core.Surroundings
+import io.github.usvg12.lumaport.engine.PlayerState
+import io.github.usvg12.lumaport.engine.Projection
+import io.github.usvg12.lumaport.engine.StereoLayout
+import io.github.usvg12.lumaport.until
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import kotlin.math.abs
+
+/** The app in Full Space, on a simulated headset with the real engine. */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [35])
+class SpatialAppTest {
+    @get:Rule(order = 0) val scene = SceneCoreTestRule()
+    @get:Rule(order = 1) val tracking = ArCoreTestRule()
+    @get:Rule(order = 2) val device = AppRule()
+    @get:Rule(order = 3) val compose = createAndroidComposeRule<MainActivity>()
+
+    private val session get() = compose.activity.window.decorView.getTag(androidx.xr.compose.R.id.compose_xr_session) as Session
+    private val environment get() = session.scene.spatialEnvironment
+
+    private fun node(tag: String): SubspaceSemanticsInfo = compose.onSubspaceNodeWithTag(tag).fetchSemanticsNode()
+    private fun isThere(tag: String) = try { node(tag); true } catch (_: AssertionError) { false }
+    private fun picture(slot: Int = 0) = node("screen $slot").semanticsEntity as SurfaceEntity
+    private inline fun <reified T> component(tag: String) = node(tag).components!!.filterIsInstance<T>().single()
+
+    private fun choose(source: String) {
+        compose.until("the source $source is offered") { compose.onAllNodes(hasText(source)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(source).performScrollTo().performClick()
+        compose.until("a picture of $source") { device.selected?.state?.value?.source?.name == source && device.hasPicture }
+    }
+
+    /** Points at [hit], holds for a while, and lets go in a direction that differs by [turned]. */
+    private fun tap(slot: Int = 0, hit: Entity = picture(slot), heldMs: Long = 80, turned: Float = 0f, end: InputEvent.Action = InputEvent.Action.UP) {
+        val tester = scene.createTester<InteractableComponentTester>(component<InteractableComponent>("screen $slot"))
+        fun send(action: InputEvent.Action, at: Long, direction: Vector3) = tester.triggerOnInputEvent(
+            InputEvent(InputEvent.Source.HANDS, InputEvent.Pointer.RIGHT, at, Vector3.Zero, direction, action, listOf(InputEvent.HitInfo(hit, Vector3.Zero, Matrix4.Identity))),
+        )
+        send(InputEvent.Action.DOWN, 1000, Vector3.Forward)
+        send(end, 1000 + heldMs, Quaternion.fromAxisAngle(Vector3.Up, turned) * Vector3.Forward)
+        compose.waitForIdle()
+    }
+
+    @Test fun `offers sources, and shows the chosen one on a screen in the room`() {
+        compose.until("the sources") { isThere("start") }
+        choose("Moving test picture")
+        assertThat(isThere("start")).isFalse()
+        assertThat(isThere("controls")).isTrue()
+        assertThat(isThere("message")).isFalse()
+
+        val node = node("screen 0")
+        assertThat(node.size.width).isEqualTo(with(node.density) { 1280f.let { (it * density).toInt() } })
+        val quad = picture().shape as SurfaceEntity.Shape.Quad
+        val perMeter = session.scene.virtualPixelDensity.pixelsPerMeter
+        assertThat(quad.extents.width).isWithin(0.002f).of(node.size.width / perMeter)
+        assertThat(quad.extents.width / quad.extents.height).isWithin(0.01f).of(16f / 9)
+        assertThat(picture().stereoMode).isEqualTo(SurfaceEntity.StereoMode.MONO)
+
+        // As many pixels as the display can show at this size, and no more.
+        compose.until("the size to match the view") { device.selected!!.viewer.stats().surface.width in 1500..2600 }
+        assertThat(device.selected!!.flatDisplay).isFalse()
+    }
+
+    @Test fun `asks about a picture that looks like 3D, and shows it in 3D`() {
+        choose("3D test picture")
+        if (device.selected!!.state.value.layout == StereoLayout.Mono) {
+            compose.until("the question") { device.selected!!.state.value.suggestion != null }
+            compose.onNodeWithText("In 3D?").performClick()
+            compose.onNodeWithText("Show in 3D").performClick()
+        }
+        compose.until("depth") { picture().stereoMode == SurfaceEntity.StereoMode.SIDE_BY_SIDE }
+        // One eye's half, stretched to its proper shape.
+        assertThat(device.selected!!.state.value.aspectRatio).isWithin(0.01f).of(16f / 9)
+        compose.until("both eyes to be drawn") { device.selected!!.viewer.stats().surface.let { it.width > 3 * it.height } }
+    }
+
+    @Test fun `puts a panorama all around the user`() {
+        choose("Moving test picture")
+        val screen = device.selected!!
+        val flat = picture()
+        screen.change { it.copy(projection = Projection.Vr360) }
+        compose.until("the sphere") { picture().shape is SurfaceEntity.Shape.Sphere }
+        // The user is in the middle of it, in the dark, with the controls still at hand.
+        assertThat(node("screen 0").poseInRoot.translation.z).isWithin(2f).of(with(node("screen 0").density) { VIEWING_DISTANCE * density })
+        assertThat(picture()).isSameInstanceAs(flat)
+        assertThat(isThere("controls")).isTrue()
+        assertThat(environment.preferredPassthroughOpacity).isEqualTo(0f)
+        assertThat(environment.preferredSpatialEnvironment).isNotNull()
+        assertThat(screen.soundPlace.value).isNull()
+        // Nobody can take hold of the world.
+        assertThat(node("screen 0").components!!.filterIsInstance<MovableComponent>()).isEmpty()
+
+        screen.change { it.copy(projection = Projection.Vr180, layout = StereoLayout.SideBySide) }
+        compose.until("the hemisphere") { picture().shape is SurfaceEntity.Shape.Hemisphere && picture().stereoMode == SurfaceEntity.StereoMode.SIDE_BY_SIDE }
+
+        screen.change { it.copy(projection = Projection.Flat, layout = StereoLayout.Mono) }
+        compose.until("the screen again") { picture().shape is SurfaceEntity.Shape.Quad }
+        assertThat(environment.preferredPassthroughOpacity).isEqualTo(SpatialEnvironment.NO_PASSTHROUGH_OPACITY_PREFERENCE)
+        assertThat(environment.preferredSpatialEnvironment).isNull()
+        assertThat(node("screen 0").poseInRoot.translation.length).isLessThan(1f)
+        assertThat(device.hasPicture).isTrue()
+    }
+
+    @Test fun `a tap on the picture shows and hides the controls`() {
+        choose("Moving test picture")
+        assertThat(isThere("controls")).isTrue()
+        tap()
+        assertThat(isThere("controls")).isFalse()
+        // None of these is a tap on the picture.
+        tap(heldMs = 900)
+        tap(turned = 20f)
+        tap(end = InputEvent.Action.CANCEL)
+        assertThat(isThere("controls")).isFalse()
+        tap()
+        assertThat(isThere("controls")).isTrue()
+        tap(hit = node("controls").semanticsEntity!!)
+        assertThat(isThere("controls")).isTrue()
+
+        // With a panel open, the first tap only closes that.
+        compose.onNodeWithText("Adjust").performClick()
+        assertThat(isThere("panel")).isTrue()
+        tap()
+        assertThat(isThere("panel")).isFalse()
+        assertThat(isThere("controls")).isTrue()
+    }
+
+    @Test fun `controls hide by themselves, but not while something is open`() {
+        choose("Moving test picture")
+        compose.mainClock.advanceTimeBy(8000)
+        assertThat(isThere("controls")).isFalse()
+        tap()
+        compose.onNodeWithText("Adjust").performClick()
+        compose.mainClock.advanceTimeBy(20_000)
+        assertThat(isThere("controls")).isTrue()
+        compose.onNodeWithContentDescription("Close").performClick()
+        device.receiver.store.update { it.copy(hideControls = false) }
+        compose.mainClock.advanceTimeBy(20_000)
+        assertThat(isThere("controls")).isTrue()
+    }
+
+    @Test fun `resizing takes effect once it is over`() {
+        choose("Moving test picture")
+        val screen = device.selected!!
+        val tester = scene.createTester<ResizableComponentTester>(component<ResizableComponent>("screen 0"))
+        val perMeter = session.scene.virtualPixelDensity.pixelsPerMeter
+        fun send(state: ResizeEvent.ResizeState, widthDp: Float) {
+            val width = widthDp * node("screen 0").density.density / perMeter
+            tester.triggerOnResizeEvent(ResizeEvent(picture(), state, FloatSize3d(width, width * 9 / 16, 0f)))
+            compose.waitForIdle()
+        }
+        send(ResizeEvent.ResizeState.START, 1280f)
+        send(ResizeEvent.ResizeState.ONGOING, 1500f)
+        assertThat(screen.widthDp.value).isEqualTo(1280f)
+        send(ResizeEvent.ResizeState.END, 1800f)
+        assertThat(screen.widthDp.value).isWithin(2f).of(1800f)
+        assertThat((picture().shape as SurfaceEntity.Shape.Quad).extents.width).isWithin(0.01f).of(1800 * node("screen 0").density.density / perMeter)
+        assertThat(device.receiver.store.settings.value.screens.single().widthDp).isWithin(2f).of(1800f)
+    }
+
+    @Test fun `several screens side by side`() {
+        choose("Moving test picture")
+        val first = device.selected!!
+        compose.onNodeWithText("Sources").performClick()
+        compose.onNodeWithContentDescription("Open Cut-out test picture on another screen").performScrollTo().performClick()
+        compose.until("a second picture") { device.screens.size == 2 && device.hasPicture }
+        val second = device.selected!!
+        assertThat(second).isNotSameInstanceAs(first)
+
+        // To the right of the first, as far away from the user, and facing them.
+        val beside = node("screen 1").poseInRoot
+        val density = node("screen 1").density.density
+        assertThat(beside.translation.x / density).isGreaterThan(1280f * 0.75f)
+        val user = Vector3(0f, 0f, VIEWING_DISTANCE * density)
+        assertThat((user - beside.translation).length / density).isWithin(3f).of(VIEWING_DISTANCE)
+        assertThat((beside.rotation * Vector3.Backward).dot((user - beside.translation).toNormalized())).isWithin(0.001f).of(1f)
+        assertThat(isThere("name")).isTrue()
+
+        // Only the selected one can be heard.
+        compose.until("silence on the first") { !first.audible.value && second.audible.value }
+        tap(slot = 0)
+        assertThat(device.selected).isSameInstanceAs(first)
+        assertThat(isThere("controls")).isTrue()
+        compose.until("sound on the first") { first.audible.value && !second.audible.value }
+
+        compose.onNodeWithText("Close").performClick()
+        compose.until("the first to go") { device.screens == listOf(second) }
+        assertThat(isThere("screen 0")).isFalse()
+        assertThat(isThere("screen 1")).isTrue()
+        assertThat(device.selected).isSameInstanceAs(second)
+        compose.onNodeWithText("Close").performClick()
+        assertThat(isThere("start")).isTrue()
+    }
+
+    @Test fun `the picture survives a visit to Home Space`() {
+        choose("Moving test picture")
+        val screen = device.selected!!
+        compose.onNodeWithText("Home Space").performClick()
+        compose.until("the window") { scene.sceneTester.spatialCapabilities.isEmpty() || SpatialCapability.SPATIAL_UI !in scene.sceneTester.spatialCapabilities }
+        compose.onNodeWithText("Full Space").assertExists()
+        assertThat(environment.preferredPassthroughOpacity).isEqualTo(SpatialEnvironment.NO_PASSTHROUGH_OPACITY_PREFERENCE)
+        compose.onNodeWithText("Full Space").performClick()
+        compose.until("the room") { isThere("screen 0") }
+        compose.until("the picture") { device.hasPicture }
+        assertThat(device.selected).isSameInstanceAs(screen)
+        assertThat(screen.flatDisplay).isFalse()
+        // It never went away, so nothing had to be connected anew.
+        assertThat(screen.state.value.viewer.state).isEqualTo(PlayerState.Live)
+        assertThat(screen.state.value.viewer.reconnects).isEqualTo(0)
+    }
+
+    @Test fun `sound comes from the screen that it belongs to`() {
+        choose("Moving test picture")
+        val place = device.selected!!.soundPlace.value!!
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build())
+            .setAudioFormat(AudioFormat.Builder().setSampleRate(48_000).setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
+            .build()
+        place(track)
+        assertThat(scene.spatialAudioTrackTester.isCurrentPointSource(track, picture())).isTrue()
+    }
+
+    @Test fun `surroundings as the user wants them`() {
+        choose("Moving test picture")
+        compose.onNodeWithText("Place").performClick()
+        compose.onNodeWithText("Dark").performScrollTo().performClick()
+        assertThat(environment.preferredPassthroughOpacity).isEqualTo(0f)
+        assertThat(environment.preferredSpatialEnvironment).isNotNull()
+        compose.onNodeWithText("Your room").performScrollTo().performClick()
+        assertThat(environment.preferredPassthroughOpacity).isEqualTo(1f)
+        assertThat(environment.preferredSpatialEnvironment).isNull()
+        compose.onNodeWithText("Your room, dimmed").performScrollTo().performClick()
+        assertThat(environment.preferredPassthroughOpacity).isWithin(0.2f).of(0.3f)
+        assertThat(environment.preferredSpatialEnvironment).isNotNull()
+        assertThat(device.receiver.store.settings.value.surroundings).isEqualTo(Surroundings.DimRoom)
+    }
+
+    @Test fun `the size slider waits until it is let go`() {
+        choose("Moving test picture")
+        compose.onNodeWithText("Place").performClick()
+        val slider = compose.onNode(hasContentDescription("Size") and SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+        slider.performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(2000f) }
+        compose.waitForIdle()
+        assertThat(device.selected!!.widthDp.value).isWithin(1f).of(2000f)
+        compose.onNodeWithText("Small").performScrollTo().performClick()
+        assertThat(device.selected!!.widthDp.value).isEqualTo(640f)
+        compose.onNodeWithText("Pixel for pixel").performScrollTo().performClick()
+        assertThat(device.selected!!.widthDp.value).isWithin(1f).of(device.selected!!.state.value.let { it.viewer.video!!.width / 1920f * 1187f }.let { w -> device.selected!!.widthDp.value.takeIf { abs(it - w) < 60 } ?: w })
+    }
+
+    @Test fun `knows how large the picture appears once it may track the head`() {
+        choose("Moving test picture")
+        device.allow(HEAD_TRACKING)
+        assertThat(session.trackHead()).isTrue()
+        assertThat(session.config.deviceTracking).isEqualTo(DeviceTrackingMode.SPATIAL)
+        scene.createTester<SurfaceEntityTester>(picture()).perceivedResolutionResult = PerceivedResolutionResult.Success(IntSize2d(600, 338))
+        val before = device.selected!!.viewer.stats().surface.width
+        compose.until("fewer pixels for a distant screen", seconds = 30) {
+            device.pass(500)
+            compose.mainClock.advanceTimeBy(500)
+            device.selected!!.viewer.stats().surface.width < before
+        }
+        assertThat(device.selected!!.viewer.stats().surface.width).isIn(700..1200)
+    }
+
+    @Test fun `adds the address of a computer to look at`() {
+        compose.until("the sources") { isThere("start") }
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onAllNodes(hasSetTextAction())[0].performScrollTo().performSemanticsAction(SemanticsActions.SetText) { it(androidx.compose.ui.text.AnnotatedString("10.1.2.3")) }
+        compose.onNodeWithContentDescription("Add").performScrollTo().performClick()
+        compose.until("the address") { device.receiver.store.settings.value.network.extraIps == "10.1.2.3" }
+        compose.onNodeWithContentDescription("Remove 10.1.2.3").performScrollTo().performClick()
+        compose.until("no address") { device.receiver.store.settings.value.network.extraIps.isEmpty() }
+    }
+}

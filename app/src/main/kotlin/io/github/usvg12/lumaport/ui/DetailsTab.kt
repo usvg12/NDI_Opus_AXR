@@ -1,0 +1,80 @@
+package io.github.usvg12.lumaport.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import io.github.usvg12.lumaport.R
+import io.github.usvg12.lumaport.core.ScreenState
+import io.github.usvg12.lumaport.engine.Percentiles
+import io.github.usvg12.lumaport.engine.ViewerStats
+import java.util.Locale
+
+private fun ms(value: Double) = String.format(Locale.ROOT, if (value < 10) "%.1f ms" else "%.0f ms", value)
+
+@Composable
+private fun spread(p: Percentiles) = stringResource(R.string.spread, ms(p.p50), ms(p.p95))
+
+/** Measurements, for those who want to know exactly. */
+@Composable
+fun DetailsTab(state: ScreenState, stats: ViewerStats, outputLatencyMs: Double, outputUnderruns: Int, onCopyReport: () -> Unit) {
+    val video = state.viewer.video
+    Group(R.string.details_source) {
+        Line(R.string.details_name, state.source.name)
+        if (video != null) {
+            Line(R.string.details_format, video.summary())
+            Line(R.string.details_samples, "${video.pixel}, ${video.bits}-bit")
+            Line(R.string.details_color, listOf(video.matrix, video.transfer, video.primaries).joinToString(" / "))
+        }
+        state.viewer.audio?.let { Line(R.string.tab_sound, it.summary()) }
+    }
+    Group(R.string.details_reception) {
+        Line(R.string.details_rate, stringResource(R.string.details_rate_value, formatRate(stats.receivedFps), formatRate(stats.shownFps)))
+        Line(R.string.details_lost, String.format(Locale.ROOT, "%d (%.2f %%)", stats.dropped, stats.loss * 100))
+        Line(R.string.details_jitter, spread(stats.jitterMs))
+        Line(R.string.details_reconnects, "${state.viewer.reconnects}")
+    }
+    Group(R.string.details_delay) {
+        Line(R.string.details_latency, spread(stats.latencyMs))
+        Line(R.string.details_upload, spread(stats.uploadMs))
+        Line(R.string.details_gpu, spread(stats.gpuMs))
+        if (stats.pacingDelayMs > 0) Line(R.string.smooth, ms(stats.pacingDelayMs))
+        Line(R.string.details_skipped, "${stats.superseded}")
+    }
+    Group(R.string.details_output) {
+        val surface = stats.surface
+        Line(R.string.details_surface, if (surface.width == 0) "–" else "${surface.width} × ${surface.height}, ${surface.bits}-bit ${surface.encoding}")
+        Line(R.string.details_gpu_name, stats.gpu.ifBlank { "–" })
+        if (stats.recoveries > 0) Line(R.string.details_recoveries, "${stats.recoveries}  ${stats.gpuError}")
+    }
+    Group(R.string.tab_sound) {
+        val audio = stats.audio
+        Line(R.string.details_buffer, ms(audio.bufferedMs))
+        val output = if (audio.direct) audio.outputMs else outputLatencyMs
+        Line(R.string.details_audio_output, if (output < 0) "–" else ms(output))
+        Line(R.string.details_drift, String.format(Locale.ROOT, "%+.0f ppm", audio.ppm))
+        Line(R.string.details_gaps, "${audio.underruns + if (audio.direct) audio.outputUnderruns else outputUnderruns.toLong()}")
+    }
+    FilledTonalButton(onCopyReport) { Text(stringResource(R.string.copy_report)) }
+    Hint(stringResource(R.string.copy_report_detail))
+}
+
+@Composable
+private fun Group(title: Int, content: @Composable () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Heading(stringResource(title))
+    content()
+}
+
+@Composable
+private fun Line(label: Int, value: String) = Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    Text(stringResource(label), Modifier.weight(0.42f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(value, Modifier.weight(0.58f), style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"), textAlign = TextAlign.End)
+}

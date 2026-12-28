@@ -14,16 +14,13 @@ compose-bom = "2026.12.00"
 activity = "1.13.1"
 lifecycle = "2.11.1"
 core = "1.20.0"
-datastore = "1.3.0"
 
 junit = "4.13.2"
 truth = "1.4.5"
-turbine = "1.2.1"
 robolectric = "4.18.1"
 roborazzi = "1.84.0"
 androidx-test-core = "1.7.0"
 androidx-test-ext = "1.3.0"
-androidx-test-runner = "1.7.0"
 
 [libraries]
 xr-runtime = { module = "androidx.xr.runtime:runtime", version.ref = "xr-runtime" }
@@ -31,13 +28,12 @@ xr-runtime-testing = { module = "androidx.xr.runtime:runtime-testing", version.r
 xr-scenecore = { module = "androidx.xr.scenecore:scenecore", version.ref = "xr-scenecore" }
 xr-scenecore-testing = { module = "androidx.xr.scenecore:scenecore-testing", version.ref = "xr-scenecore" }
 xr-arcore = { module = "androidx.xr.arcore:arcore", version.ref = "xr-arcore" }
+xr-arcore-testing = { module = "androidx.xr.arcore:arcore-testing", version.ref = "xr-arcore" }
 xr-compose = { module = "androidx.xr.compose:compose", version.ref = "xr-compose" }
 xr-compose-testing = { module = "androidx.xr.compose:compose-testing", version.ref = "xr-compose" }
 
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose-bom" }
 compose-ui = { module = "androidx.compose.ui:ui" }
-compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
-compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
 compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
 compose-foundation = { module = "androidx.compose.foundation:foundation" }
@@ -45,9 +41,7 @@ compose-material3 = { module = "androidx.compose.material3:material3" }
 
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
 lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
 core-ktx = { module = "androidx.core:core-ktx", version.ref = "core" }
-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
@@ -55,13 +49,11 @@ coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", ve
 
 junit = { module = "junit:junit", version.ref = "junit" }
 truth = { module = "com.google.truth:truth", version.ref = "truth" }
-turbine = { module = "app.cash.turbine:turbine", version.ref = "turbine" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 roborazzi = { module = "io.github.takahirom.roborazzi:roborazzi", version.ref = "roborazzi" }
 roborazzi-compose = { module = "io.github.takahirom.roborazzi:roborazzi-compose", version.ref = "roborazzi" }
 androidx-test-core = { module = "androidx.test:core-ktx", version.ref = "androidx-test-core" }
 androidx-test-ext-junit = { module = "androidx.test.ext:junit-ktx", version.ref = "androidx-test-ext" }
-androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidx-test-runner" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

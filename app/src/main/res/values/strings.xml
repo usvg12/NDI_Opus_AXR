@@ -1,0 +1,249 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">LumaPort</string>
+
+    <!-- General -->
+    <string name="add">Add</string>
+    <string name="apply">Apply</string>
+    <string name="automatic">Automatic</string>
+    <string name="close">Close</string>
+    <string name="refresh">Search again</string>
+    <string name="remove">Remove %s</string>
+    <string name="reset">Reset</string>
+    <string name="reset_all">Reset all</string>
+
+    <!-- What is going on -->
+    <string name="connecting">Connecting to %s</string>
+    <string name="connecting_detail">The picture appears as soon as the source answers.</string>
+    <string name="reconnecting">Reconnecting to %s</string>
+    <string name="reconnecting_detail">The source stopped answering. It is picked up again as soon as it is back.</string>
+    <string name="waiting">Waiting for a picture from %s</string>
+    <string name="waiting_detail">The source is connected but has not sent any video yet.</string>
+    <string name="failed">%s cannot be shown</string>
+    <string name="failed_detail">The NDI library refused to receive it. Closing other screens or restarting the app may help.</string>
+    <string name="caution_still">The picture has stopped changing</string>
+    <string name="caution_network">Frames are getting lost on the network</string>
+    <string name="caution_device">This device cannot keep up with the source</string>
+
+    <!-- The NDI library -->
+    <string name="no_runtime_title">The NDI library is missing</string>
+    <string name="no_runtime_short">Open Sources to add it.</string>
+    <string name="no_runtime">This app needs the NDI library for Android, which has a licence of its own. Get the free NDI SDK for Android from ndi.video, copy libndi.so (arm64-v8a) to this device, and choose it here. Until then the built-in pictures work.</string>
+    <string name="bad_runtime_title">The NDI library does not work</string>
+    <string name="bad_runtime">The file is not an NDI library that this device can use. Choose libndi.so from the arm64-v8a folder of the NDI SDK for Android.</string>
+    <string name="unsupported_title">This device is not supported by NDI</string>
+    <string name="unsupported">The NDI library does not run on this processor.</string>
+    <string name="runtime_failed_title">NDI did not start</string>
+    <string name="runtime_failed">The library was found but could not be started. Restarting the app may help.</string>
+    <string name="import_runtime">Choose the file</string>
+    <string name="import_other_runtime">Use another file</string>
+    <string name="remove_runtime">Remove</string>
+    <string name="import_not_library">That file is not a library. The right one is called libndi.so.</string>
+    <string name="import_wrong_processor">That library is for another processor. Take the one from the arm64-v8a folder.</string>
+    <string name="import_failed">The file could not be read.</string>
+
+    <!-- Sources -->
+    <string name="sources">Sources</string>
+    <string name="searching">Looking for sources</string>
+    <string name="searching_detail">Sources on the same network appear here by themselves. If one does not, add the address of the computer it runs on.</string>
+    <string name="add_address">Address of a computer</string>
+    <string name="open_beside">Open %s on another screen</string>
+    <string name="built_in">Built-in pictures</string>
+    <string name="pattern_motion">Moving test picture</string>
+    <string name="pattern_motion_detail">Smoothness, sharpness and tones</string>
+    <string name="pattern_stereo">3D test picture</string>
+    <string name="pattern_stereo_detail">Side by side, with depth in both directions</string>
+    <string name="pattern_cutout">Cut-out test picture</string>
+    <string name="pattern_cutout_detail">Transparent background and soft edges</string>
+    <string name="pattern_hdr">HDR test picture</string>
+    <string name="pattern_hdr_detail">Brightness steps up to 4000 nits</string>
+
+    <!-- Controls -->
+    <string name="adjust">Adjust</string>
+    <string name="place">Place</string>
+    <string name="full_space">Full Space</string>
+    <string name="home_space">Home Space</string>
+    <string name="mute">Turn the sound off</string>
+    <string name="unmute">Turn the sound on</string>
+    <string name="sound_reclaim">Another app is playing. Take the sound back</string>
+    <string name="volume">Volume</string>
+    <string name="on_program">ON AIR</string>
+    <string name="on_preview">PREVIEW</string>
+
+    <!-- Picture -->
+    <string name="tab_picture">Picture</string>
+    <string name="brightness">Brightness</string>
+    <string name="contrast">Contrast</string>
+    <string name="saturation">Saturation</string>
+    <string name="sharpness">Sharpness</string>
+    <string name="gamma">Display gamma</string>
+    <string name="gamma_none">As sent</string>
+    <string name="gamma_detail">Choose 2.4 to see video as on a studio monitor in a dark room.</string>
+    <string name="hdr">High dynamic range</string>
+    <string name="allow_hdr">Show HDR as HDR</string>
+    <string name="allow_hdr_detail">Otherwise it is converted to normal brightness.</string>
+    <string name="hdr_peak">Brightest highlight to keep when converting</string>
+    <string name="interpretation">How to read the signal</string>
+    <string name="matrix">Colour matrix</string>
+    <string name="matrix_declared">The source says %s.</string>
+    <string name="matrix_assumed">The source does not say. Using %s, as NDI senders do.</string>
+    <string name="full_range">Full range</string>
+    <string name="full_range_detail">For sources whose black is 0 instead of 16. Turn it on if black looks grey, and off if shadows disappear.</string>
+    <string name="deinterlace">Deinterlace</string>
+    <string name="deinterlace_detail">Turns every field of an interlaced source into a full picture.</string>
+
+    <!-- 3D and panoramas -->
+    <string name="tab_format">3D</string>
+    <string name="looks_3d">This looks like 3D</string>
+    <string name="looks_3d_detail">The picture seems to hold one view for each eye: %s.</string>
+    <string name="suggest_3d">In 3D?</string>
+    <string name="show_3d">Show in 3D</string>
+    <string name="keep_2d">Leave as it is</string>
+    <string name="stereo_layout">3D format</string>
+    <string name="shown_as">Now: %s</string>
+    <string name="layout_mono">2D</string>
+    <string name="layout_sbs">Side by side</string>
+    <string name="layout_tb">Top and bottom</string>
+    <string name="swap_eyes">Swap left and right</string>
+    <string name="swap_eyes_detail">If near things look far away.</string>
+    <string name="projection">Shape</string>
+    <string name="projection_flat">Flat</string>
+    <string name="projection_180">180°</string>
+    <string name="projection_360">360°</string>
+    <string name="format_detail">Automatic goes by the name of the source, such as “Camera SBS”, “Stage TAB” or “Rig VR180”.</string>
+
+    <!-- Cut-out -->
+    <string name="tab_cutout">Cut-out</string>
+    <string name="cutout_detail">Lets your surroundings show through parts of the picture.</string>
+    <string name="use_alpha">Transparency from the source</string>
+    <string name="has_alpha">This source sends transparency.</string>
+    <string name="has_no_alpha">This source does not send any.</string>
+    <string name="key">Remove a colour</string>
+    <string name="key_detail">For people or things in front of a green or blue screen.</string>
+    <string name="key_color">Colour to remove</string>
+    <string name="green">Green</string>
+    <string name="blue">Blue</string>
+    <string name="similarity">How much of it</string>
+    <string name="softness">Softness of the edge</string>
+    <string name="spill">Removal of its reflections</string>
+
+    <!-- Sound -->
+    <string name="tab_sound">Sound</string>
+    <plurals name="audio_format">
+        <item quantity="one">%1$d channel, %2$s kHz</item>
+        <item quantity="other">%1$d channels, %2$s kHz</item>
+    </plurals>
+    <string name="no_audio">This source is not sending any sound at the moment.</string>
+    <string name="channels">Channels</string>
+    <string name="channels_sum">All, mixed</string>
+    <string name="channels_detail">Automatic plays the first two, or a proper stereo mix of surround sound.</string>
+    <string name="audio_delay">Extra delay</string>
+    <string name="reference">Reference level</string>
+    <string name="reference_full">Full scale</string>
+    <string name="reference_detail">How loud the source’s nominal level is played. Automatic follows the NDI convention.</string>
+    <string name="for_all_sources">For all sources</string>
+    <string name="route">Where the sound comes from</string>
+    <string name="route_screen">The screen</string>
+    <string name="route_direct">Directly</string>
+    <string name="route_detail">Directly has the least delay, but does not stay with the screen when you turn your head.</string>
+
+    <!-- Signal -->
+    <string name="tab_signal">Signal</string>
+    <string name="precision">Colour precision</string>
+    <string name="precision_best">Highest</string>
+    <string name="precision_fastest">Fastest</string>
+    <string name="precision_detail">Automatic uses 16 bits for as long as this device keeps up.</string>
+    <string name="precision_reduced">Receiving in 8 bits, because this device did not keep up in 16.</string>
+    <string name="preview">Low bandwidth</string>
+    <string name="preview_detail">Asks the source for a small preview picture. For slow networks.</string>
+    <string name="smooth">Smooth motion</string>
+    <string name="smooth_detail">Evens out irregular arrival at the cost of a little delay.</string>
+    <string name="tally">Tally</string>
+    <string name="tally_detail">Tell the source that it is being watched, for instance to turn on the light of a camera.</string>
+    <string name="tally_program">Report as on air</string>
+    <string name="tally_preview">Report as in preview</string>
+
+    <!-- Camera -->
+    <string name="tab_camera">Camera</string>
+    <string name="no_ptz">This source is not a camera that can be controlled.</string>
+    <string name="joystick">Pan and tilt. Drag to move the camera</string>
+    <string name="zoom">Zoom</string>
+    <string name="focus">Focus</string>
+    <string name="auto_focus">Auto focus</string>
+    <string name="auto_exposure">Auto exposure</string>
+    <string name="auto_white">Auto white balance</string>
+    <string name="presets">Positions</string>
+    <string name="store_preset">Store a position</string>
+    <string name="store_preset_detail">Otherwise the numbers go to a stored position.</string>
+    <string name="store_preset_now">Now choose the number to store the current position in.</string>
+    <string name="web_control">Open the source’s own settings</string>
+
+    <!-- Details -->
+    <string name="tab_details">Details</string>
+    <string name="spread">%1$s, mostly under %2$s</string>
+    <string name="details_source">Source</string>
+    <string name="details_name">Name</string>
+    <string name="details_format">Format</string>
+    <string name="details_samples">Samples</string>
+    <string name="details_color">Matrix / curve / primaries</string>
+    <string name="details_reception">Reception</string>
+    <string name="details_rate">Frames per second</string>
+    <string name="details_rate_value">%1$s received, %2$s shown</string>
+    <string name="details_lost">Lost</string>
+    <string name="details_jitter">Irregularity</string>
+    <string name="details_reconnects">Reconnected</string>
+    <string name="details_delay">Delay in this app</string>
+    <string name="details_latency">Received to ready</string>
+    <string name="details_upload">Copying</string>
+    <string name="details_gpu">Drawing</string>
+    <string name="details_skipped">Skipped for newer ones</string>
+    <string name="details_output">Output</string>
+    <string name="details_surface">Rendered</string>
+    <string name="details_gpu_name">Graphics</string>
+    <string name="details_recoveries">Recovered from errors</string>
+    <string name="details_buffer">Buffer</string>
+    <string name="details_audio_output">Output</string>
+    <string name="details_drift">Clock difference</string>
+    <string name="details_gaps">Gaps</string>
+    <string name="copy_report">Copy a report</string>
+    <string name="copy_report_detail">Everything needed to look into a problem. It includes the names and addresses of your sources.</string>
+
+    <!-- Place -->
+    <string name="screen_size">Size</string>
+    <string name="size_small">Small</string>
+    <string name="size_medium">Medium</string>
+    <string name="size_large">Large</string>
+    <string name="size_native">Pixel for pixel</string>
+    <string name="recenter">Back to the start</string>
+    <string name="place_detail">You can also drag the screen by its handle and resize it at its corners.</string>
+    <string name="place_immersive">This picture is all around you, so it has no size or place of its own.</string>
+    <string name="follow">Come along with me</string>
+    <string name="follow_detail">The screens follow when you walk away or turn around.</string>
+    <string name="follow_refused">For this the app must be allowed to know where you are looking. You can change that in the app’s permissions.</string>
+    <string name="surroundings">Surroundings</string>
+    <string name="surroundings_system">As they are</string>
+    <string name="surroundings_room">Your room</string>
+    <string name="surroundings_dim">Your room, dimmed</string>
+    <string name="surroundings_dark">Dark</string>
+    <string name="hide_controls">Hide the controls by themselves</string>
+    <string name="hide_controls_detail">Tap the picture to bring them back.</string>
+
+    <!-- App settings -->
+    <string name="app_settings">Settings</string>
+    <string name="finding_sources">Finding sources</string>
+    <string name="addresses_detail">For sources that do not appear by themselves, add the addresses of their computers.</string>
+    <string name="discovery_servers">NDI discovery servers</string>
+    <string name="discovery_servers_detail">Addresses, separated by commas. Leave empty if you do not use any.</string>
+    <string name="groups">NDI groups</string>
+    <string name="groups_detail">Names, separated by commas. Leave empty for the public group.</string>
+    <string name="multicast">Receive by multicast</string>
+    <string name="multicast_detail">For networks that are set up for it. Over Wi-Fi it is usually slower.</string>
+    <string name="local_sources">Show sources on this device</string>
+    <string name="playback">Playing</string>
+    <string name="detect_format">Recognise 3D and panoramas</string>
+    <string name="detect_format_detail">Uses the names of the sources, and asks if a picture looks like 3D.</string>
+    <string name="runtime">NDI library</string>
+    <string name="about">About</string>
+    <string name="about_app">LumaPort %s</string>
+    <string name="about_ndi">NDI® is a registered trademark of Vizrt NDI AB. This app is not affiliated with or endorsed by Vizrt.</string>
+</resources>
