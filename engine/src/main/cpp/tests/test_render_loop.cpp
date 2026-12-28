@@ -356,27 +356,26 @@ TEST(loop_lets_go_of_a_window_before_returning) {
 
 TEST(loop_does_not_mind_others_coming_and_going) {
     NoValidationErrors guard;
-    std::atomic<bool> stop{false};
-    const auto keepSending = [&stop](Fixture& f, int width) {
-        return std::thread([&f, &stop, width] {
-            while (!stop) {
-                f.loop->submit(f.frame(width, width * 9 / 16));
-                std::this_thread::sleep_for(1ms);
-            }
-        });
-    };
+    // Large enough to be copied by several threads.
+    const auto picture = [](Fixture& f) { return f.frame(1920, 1080, PixelFormat::P216); };
     Fixture lasting;
     lasting.loop->setWindow(std::make_shared<FakeWindow>());
-    std::thread sender = keepSending(lasting, 640);
-    REQUIRE(lasting.waitForShown(1));
+    std::atomic<bool> stop{false};
+    std::thread sender([&] {
+        while (!stop) {
+            lasting.loop->submit(picture(lasting));
+            std::this_thread::sleep_for(1ms);
+        }
+    });
+    CHECK(lasting.waitForShown(1, 20s));
     for (int i = 0; i < 12; ++i) {
         Fixture brief;
         brief.loop->setWindow(std::make_shared<FakeWindow>());
-        for (int k = 0; k <= i % 4; ++k) brief.loop->submit(brief.frame(960, 540));
-        if (i % 3) CHECK(brief.waitForShown(1));
+        for (int k = 0; k <= i % 4; ++k) brief.loop->submit(picture(brief));
+        if (i % 3) CHECK(brief.waitForShown(1, 20s));
         const std::size_t before = lasting.shownCount();
         brief.loop.reset();  // With its device, in the middle of what the other one is drawing.
-        CHECK(lasting.waitForShown(before + 3));
+        CHECK(lasting.waitForShown(before + 3, 20s));
         CHECK_EQ(brief.framesHeld.load(), 0);
     }
     stop = true;
