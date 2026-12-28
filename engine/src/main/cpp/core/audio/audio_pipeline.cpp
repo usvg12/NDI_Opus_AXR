@@ -367,8 +367,8 @@ void AudioPipeline::render(float* out, int frames) {
         renderChunk(out + done * 2, chunk);
         done += chunk;
     }
-    std::fill(out, out + silent * 2, 0.0f);
-    std::fill(out + done * 2, out + frames * 2, 0.0f);
+    std::fill_n(out, silent * 2, 0.0f);
+    std::fill_n(out + done * 2, (frames - done) * 2, 0.0f);
     if (done > silent) applyGain(out + silent * 2, done - silent);
 
     statPlaying_.store(playing_, std::memory_order_relaxed);
@@ -392,7 +392,7 @@ void AudioPipeline::renderChunk(float* out, int frames) {
                 out[(playable - fade + i) * 2 + 1] *= g;
             }
         }
-        std::fill(out + playable * 2, out + frames * 2, 0.0f);
+        std::fill_n(out + playable * 2, (frames - playable) * 2, 0.0f);
         playing_ = false;
         pendingSkip_ = 0;
     } else {
