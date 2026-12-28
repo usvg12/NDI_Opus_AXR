@@ -261,7 +261,7 @@ void RenderLoop::step() {
                 LP_LOGW(kTag, "Ignoring a %dx%d frame: too large for this GPU", q.frame.format.width, q.frame.format.height);
                 continue;
             }
-            newest_ = {q.frame.sequence, q.frame.arrivalNs, q.dueNs, q.frame.intervalNs(), q.frame.rate};
+            newest_ = {q.frame.sequence, q.frame.arrivalNs, q.dueNs, q.frame.intervalNs(), q.frame.steady ? q.frame.rate.hz() : 0};
             hasNewFrame_ = true;
             blank_ = false;
             q.frame = {};  // Hand the memory back to the NDI runtime as early as possible.
@@ -283,8 +283,8 @@ void RenderLoop::step() {
         const int across = options.picture.singleEye ? 1 : columns, down = options.picture.singleEye ? 1 : rows;
         const EyeSize eye = sizer_.update({format.width / columns, format.pictureHeight() / rows}, view, across, down, nowNs(), options.picture.exactSize);
         size = {eye.width * across, eye.height * down};
-        const auto rate = static_cast<float>(newest_.rate.hz() * (format.isField() ? 2 : 1));
-        if (rate > 0 && rate != hintedRate_) {
+        const auto rate = static_cast<float>(newest_.hz * (format.isField() ? 2 : 1));
+        if (rate != hintedRate_) {
             hintedRate_ = rate;
             window_->setFrameRate(rate);
         }

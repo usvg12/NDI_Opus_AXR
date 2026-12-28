@@ -96,7 +96,7 @@ private:
     struct FrameInfo {
         uint64_t sequence = 0;
         int64_t arrivalNs = 0, dueNs = 0, intervalNs = 0;
-        FrameRate rate;
+        double hz = 0;  ///< Frames per second, or 0 if the source does not keep to any rate.
     };
 
     void run();

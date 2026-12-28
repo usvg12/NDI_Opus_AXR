@@ -16,6 +16,7 @@ public:
     virtual VkSurfaceKHR createSurface(const Gpu& gpu) = 0;  ///< Throws GpuError.
     /// Android reports a made-up limit of 4096 but takes any size the GPU can draw.
     virtual bool ignoresReportedSizeLimit() const { return false; }
+    /// How often new pictures are going to come; 0 for no particular rate, which is also the default.
     virtual void setFrameRate(float /*hz*/) {}
 };
 

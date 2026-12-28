@@ -37,7 +37,7 @@ int64_t FramePacer::schedule(const VideoFrame& frame) {
     const bool second = frame.format.field == FieldMode::Field1 && firstFieldDueNs_ != 0 &&
                         frame.arrivalNs - firstFieldArrivalNs_ < interval / 2;
     if (second) return std::max(std::exchange(firstFieldDueNs_, 0) + interval, frame.arrivalNs);
-    const int64_t due = schedule(frame.timestamp100ns, frame.arrivalNs, interval);
+    const int64_t due = schedule(frame.timestamp100ns, frame.arrivalNs, frame.steady || frame.format.isField() ? interval : 0);
     firstFieldDueNs_ = frame.format.field == FieldMode::Field0 ? due : 0;
     firstFieldArrivalNs_ = frame.arrivalNs;
     return due;
@@ -52,6 +52,7 @@ int64_t FramePacer::schedule(int64_t timestamp100ns, int64_t arrivalNs, int64_t 
     const int64_t senderNs = timestamp100ns * 100;
     const auto interval = static_cast<double>(intervalNs);
 
+    if (std::exchange(intervalNs_, intervalNs) != intervalNs) reset();
     if (started_) {
         const double raw = static_cast<double>(senderNs - epochNs_);
         const double offset = static_cast<double>(arrivalNs - epochNs_) - raw;

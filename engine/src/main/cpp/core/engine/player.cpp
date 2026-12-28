@@ -241,6 +241,7 @@ void Player::stopStream() {
     stream_.reset();  // No callback runs after this.
     monitor_.reset();
     pacer_.reset();
+    rateCheck_.interrupt();
     videoRate_.clear();
     arrivalJitter_.clear();
     pacingDelayMs_.store(0, std::memory_order_relaxed);
@@ -262,6 +263,7 @@ void Player::startStream(bool sameSource) {
         wasLive_ = false;
         reducedPrecision_ = false;
         renewAfterNs_ = host_.renewAfterNs;
+        rateCheck_.reset();
         detector_.reset(applied_.source.name);
         update([&](PlayerInfo& info) {
             const PlayerState state = info.state;
@@ -389,28 +391,33 @@ void Player::onVideoFrame(VideoFrame frame) {
     if (first) firstVideoNs_ = now;
     lastVideoNs_ = now;
     videoRate_.tick(now);
+    const FrameRateCheck::Result& checked = rateCheck_.add(frame);
+    frame.rate = checked.rate;
+    frame.steady = checked.steady;
     const int64_t interval = frame.intervalNs();
     if (previousArrivalNs_ != 0 && interval > 0 && !frame.format.isField()) {
         arrivalJitter_.add(std::abs(nsToMs(now - previousArrivalNs_ - interval)));
     }
     previousArrivalNs_ = now;
 
-    bool guessChanged = false;
+    std::optional<LumaThumbnail> thumbnail;
     if (now - lastThumbnailNs_ >= kThumbnailEveryNs) {
         lastThumbnailNs_ = now;
-        guessChanged = detector_.addFrame(makeThumbnail(frame), frame.format.width, frame.format.pictureHeight());
+        thumbnail = makeThumbnail(frame);
     }
+    const int width = frame.format.width, height = frame.format.pictureHeight();
+    const FrameRate rate = frame.steady ? frame.rate : FrameRate{};  // Better say nothing than something wrong.
     update([&](PlayerInfo& info) {
         VideoFormat shown = frame.format;
         if (shown.field == FieldMode::Field1) shown.field = FieldMode::Field0;  // Alternating is not changing.
-        const bool changed = !info.hasVideo || info.format != shown || info.color != frame.color || info.rate != frame.rate ||
-                             info.colorFromMetadata != frame.colorFromMetadata || info.pictureAspect != frame.pictureAspect || guessChanged;
+        const bool changed = !info.hasVideo || info.format != shown || info.color != frame.color || info.rate != rate ||
+                             info.colorFromMetadata != frame.colorFromMetadata || info.pictureAspect != frame.pictureAspect;
         if (!changed) return false;
         info.hasVideo = true;
         info.format = shown;
         info.color = frame.color;
         info.colorFromMetadata = frame.colorFromMetadata;
-        info.rate = frame.rate;
+        info.rate = rate;
         info.pictureAspect = frame.pictureAspect;
         info.content = detector_.guess();
         return true;
@@ -420,6 +427,15 @@ void Player::onVideoFrame(VideoFrame frame) {
     const int64_t due = pacer_.schedule(frame);
     pacingDelayMs_.store(static_cast<float>(pacer_.delayMs()), std::memory_order_relaxed);
     video_.submit(std::move(frame), smooth_.load(std::memory_order_relaxed) ? due : 0);
+
+    // The rest can wait, but the frame could not.
+    rateCheck_.evaluate();
+    if (thumbnail && detector_.addFrame(*thumbnail, width, height)) {
+        update([&](PlayerInfo& info) {
+            info.content = detector_.guess();
+            return true;
+        });
+    }
 
     if (first) {
         std::lock_guard lock(mutex_);

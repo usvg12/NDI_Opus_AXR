@@ -94,6 +94,7 @@ data class ViewerState(
 data class VideoInfo(
     val width: Int,
     val height: Int,
+    /** Pictures per second, or 0 if the source does not keep to any rate. */
     val fps: Double,
     val interlaced: Boolean,
     /** NDI's name for the arrangement of the samples, such as "UYVY". */

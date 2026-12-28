@@ -103,7 +103,8 @@ struct VideoFrame {
     FramePlanes planes;
     ColorDescription color;
     bool colorFromMetadata = false;
-    FrameRate rate;
+    FrameRate rate;                               ///< Declared by the sender, and corrected if that is wrong.
+    bool steady = true;                           ///< False if the source does not keep to any rate.
     float pictureAspect = 0;                      ///< Width / height; 0 means square pixels.
     int64_t timecode100ns = kTimestampUndefined;
     int64_t timestamp100ns = kTimestampUndefined;  ///< When the sender submitted it (sender's UTC clock).

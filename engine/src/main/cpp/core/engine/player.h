@@ -16,6 +16,7 @@
 #include "core/ndi/finder.h"
 #include "core/ndi/ndi_runtime.h"
 #include "core/video/frame_pacer.h"
+#include "core/video/frame_rate_check.h"
 #include "core/video/frame_sink.h"
 #include "core/video/stereo_detector.h"
 #include "core/video/stream_source.h"
@@ -58,7 +59,7 @@ struct PlayerInfo {
     VideoFormat format;
     ColorDescription color;
     bool colorFromMetadata = false;
-    FrameRate rate;
+    FrameRate rate;  ///< 0 if the source does not keep to any.
     float pictureAspect = 0;
     ContentGuess content;
 
@@ -201,6 +202,7 @@ private:
 
     // Video thread only (and the control thread while there is no video thread).
     FramePacer pacer_;
+    FrameRateCheck rateCheck_;
     StereoDetector detector_;
     int64_t lastThumbnailNs_ = 0;
     int64_t previousArrivalNs_ = 0;

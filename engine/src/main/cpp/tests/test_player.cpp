@@ -21,10 +21,11 @@ struct FakeSink : FrameSink {
         int width, height;
         FieldMode field;
         int64_t arrivalNs, dueNs;
+        FrameRate rate;
     };
     void submit(VideoFrame f, int64_t dueNs) override {
         std::lock_guard lock(mutex);
-        seen.push_back({f.format.width, f.format.height, f.format.field, f.arrivalNs, dueNs});
+        seen.push_back({f.format.width, f.format.height, f.format.field, f.arrivalNs, dueNs, f.rate});
         latest = std::move(f);  // Holds on to one frame, like the real thing.
     }
     void clear() override {
@@ -294,6 +295,49 @@ TEST(player_applies_options) {
     CHECK(eventually([&] { return rig.ndi.fake->tally() == std::pair(false, true); }));
     CHECK(rig.sink.count() >= before);  // The picture was not cleared.
     CHECK(rig.player->info().hasVideo);
+}
+
+TEST(player_does_not_believe_a_wrong_frame_rate) {
+    Rig rig;
+    rig.player->open({"CAM", "10.0.0.5:5961"});
+    rig.ndi.fake->setConnected(true);
+    // 60 per second, with what the library presets.
+    FakeVideoFrame frame;
+    frame.rateN = 30000;
+    frame.rateD = 1001;
+    const int64_t start = nowNs() / 100;
+    for (int i = 0; i < 100; ++i) {
+        frame.timestamp = start + i * 10'000'000LL / 60;
+        rig.ndi.fake->pushVideo(frame);
+        if (i == 0) CHECK(eventually([&] { return rig.player->info().rate == FrameRate{30000, 1001}; }));
+    }
+    CHECK(eventually([&] { return rig.player->info().rate == FrameRate{60, 1}; }));
+
+    // What it knows about a source survives a new connection to it, but not the change to another one.
+    const auto rateOfNextFrame = [&] {
+        rig.player->settle();
+        const std::size_t before = rig.sink.count();
+        frame.timestamp += 5'000'000;
+        rig.ndi.fake->pushVideo(frame);
+        REQUIRE(eventually([&] { return rig.sink.count() > before; }));
+        std::lock_guard lock(rig.sink.mutex);
+        return rig.sink.seen.back().rate;
+    };
+    PlaybackOptions options;
+    options.preview = true;
+    rig.player->setOptions(options);
+    CHECK_EQ(rateOfNextFrame(), (FrameRate{60, 1}));
+    CHECK_EQ(rig.ndi.fake->receiversCreated(), 2);
+    rig.player->open({"ANOTHER", "10.0.0.6:5961"});
+    CHECK_EQ(rateOfNextFrame(), (FrameRate{30000, 1001}));
+
+    // Now it takes between 14 and 22 ms, like a game. There is no right rate for that.
+    std::mt19937 rng(3);
+    for (int i = 0; i < 300; ++i) {
+        frame.timestamp += std::uniform_int_distribution<int64_t>(140'000, 220'000)(rng);
+        rig.ndi.fake->pushVideo(frame);
+    }
+    CHECK(eventually([&] { return rig.player->info().rate == FrameRate{}; }));
 }
 
 TEST(player_steps_down_when_the_device_is_too_slow) {

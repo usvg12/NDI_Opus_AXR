@@ -216,6 +216,25 @@ TEST(loop_shows_frames_quickly) {
     CHECK(!s.device.empty());
 }
 
+TEST(loop_tells_the_display_no_rate_that_is_not_true) {
+    Fixture f;
+    auto window = std::make_shared<FakeWindow>();
+    f.loop->setWindow(window);
+    const auto hintFor = [&](FrameRate rate, bool steady, FieldMode field = FieldMode::Progressive) {
+        VideoFrame frame = f.frame(320, 180, PixelFormat::UYVY, field);
+        frame.rate = rate;
+        frame.steady = steady;
+        const std::size_t before = f.shownCount();
+        f.loop->submit(std::move(frame));
+        REQUIRE(f.waitForShown(before + 1));
+        return static_cast<double>(window->frameRate.load());
+    };
+    CHECK_NEAR(hintFor({50, 1}, true), 50, 0.01);
+    CHECK_NEAR(hintFor({30000, 1001}, false), 0, 0.01);  // 0: whatever the system thinks best.
+    CHECK_NEAR(hintFor({25, 1}, true, FieldMode::Field0), 50, 0.01);
+    CHECK_NEAR(hintFor({0, 0}, true), 0, 0.01);
+}
+
 TEST(loop_draws_only_the_newest_of_a_burst) {
     Fixture f;
     // Without a window nothing can be shown, and only one frame may be kept.

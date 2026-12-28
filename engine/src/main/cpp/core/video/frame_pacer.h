@@ -23,7 +23,7 @@ public:
     int64_t schedule(const VideoFrame& frame);
 
     /// Returns the local monotonic time at which to show the frame; never earlier than `arrivalNs`.
-    /// `intervalNs` is the nominal spacing, or 0 if unknown.
+    /// `intervalNs` is the nominal spacing, or 0 if there is none. Starts anew when that changes.
     int64_t schedule(int64_t timestamp100ns, int64_t arrivalNs, int64_t intervalNs);
 
     void reset();
@@ -35,6 +35,7 @@ public:
 private:
     double maxDelayNs_;
     bool started_ = false;
+    int64_t intervalNs_ = 0;
     int64_t epochNs_ = 0;           ///< Sender time of the first frame; keeps the doubles below small.
     double lastSenderNs_ = 0;       ///< Raw sender time of the previous frame, relative to the epoch.
     double cadenceNs_ = 0;          ///< The same after smoothing.

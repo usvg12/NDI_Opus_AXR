@@ -16,8 +16,8 @@ import java.util.Locale
 /** 59.94, 50, 23.98. */
 fun formatRate(fps: Double): String = String.format(Locale.ROOT, "%.2f", fps).trimEnd('0').trimEnd('.')
 
-/** 1920 × 1080p59.94, 1920 × 1080i25. */
-fun VideoInfo.summary(): String = "$width × $height${if (interlaced) "i" else "p"}${formatRate(fps)}"
+/** 1920 × 1080p59.94, 1920 × 1080i25, or 1920 × 1080p if there is no steady rate. */
+fun VideoInfo.summary(): String = "$width × $height${if (interlaced) "i" else "p"}${if (fps > 0) formatRate(fps) else ""}"
 
 /** 2 channels, 48 kHz. */
 @Composable

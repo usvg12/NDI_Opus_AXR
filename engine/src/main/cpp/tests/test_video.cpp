@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <random>
 #include <vector>
 
@@ -9,6 +10,7 @@
 #include "core/video/color_math.h"
 #include "core/video/frame_pacer.h"
 #include "core/video/frame_pool.h"
+#include "core/video/frame_rate_check.h"
 #include "core/video/stereo_detector.h"
 #include "core/video/test_pattern.h"
 #include "core/video/video_frame.h"
@@ -236,6 +238,106 @@ TEST(pacer_handles_missing_and_discontinuous_timestamps) {
     for (int i = 0; i < 100; ++i) p.schedule(ts += 166'667, now += 16'666'700, 16'666'667);
     CHECK_EQ(p.schedule(ts - 50'000'000, now += 16'666'700, 16'666'667), now);   // Jumped back.
     CHECK_EQ(p.schedule(ts + 90'000'000'000, now += 16'666'700, 16'666'667), now);  // Jumped far ahead.
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Frame rates that are not what they are said to be
+
+namespace {
+
+struct Played {
+    double unevenMs = 0;  ///< By how much the spacing of the frames differs from that with which they were made: 95%.
+    FrameRateCheck::Result result;
+};
+
+/// Plays 30 seconds of a source with stamps and a network that are a little irregular, as the player does.
+Played play(FrameRate declared, const std::function<double(std::mt19937&)>& stepMs) {
+    std::mt19937 rng(3);
+    std::uniform_real_distribution<double> network(0, 4), stamping(-0.8, 0.8);
+    FrameRateCheck check;
+    FramePacer pacer;
+    Played played;
+    std::vector<double> uneven;
+    double made = 0, previouslyMade = 0;
+    int64_t lastArrival = 0, lastDue = 0;
+    while (made < 30'000) {
+        made += stepMs(rng);
+        VideoFrame frame;
+        frame.rate = declared;
+        frame.timestamp100ns = (1'700'000'000LL * kNsPerSec + msToNs(made + stamping(rng))) / 100;
+        frame.arrivalNs = lastArrival = std::max<int64_t>(5 * kNsPerSec + msToNs(made + 2 + network(rng)), lastArrival + 1000);
+        played.result = check.add(frame);
+        frame.rate = played.result.rate;
+        frame.steady = played.result.steady;
+        const int64_t due = pacer.schedule(frame);
+        check.evaluate();
+        if (made > 10'000) uneven.push_back(std::fabs(nsToMs(due - lastDue) - (made - previouslyMade)));
+        lastDue = due;
+        previouslyMade = made;
+    }
+    std::sort(uneven.begin(), uneven.end());
+    played.unevenMs = uneven[uneven.size() * 95 / 100];
+    return played;
+}
+
+}  // namespace
+
+TEST(wrong_frame_rates_are_found_out) {
+    for (const FrameRate declared : {FrameRate{30000, 1001}, {60, 1}, {50, 1}, {25, 1}}) {
+        for (const int actual : {24, 25, 30, 50, 60, 90}) {
+            const Played p = play(declared, [&](std::mt19937&) { return 1000.0 / actual; });
+            CHECK(p.unevenMs < 0.3);
+            CHECK(p.result.steady);
+            // 30 frames per second are 60 with every other one missing, and nothing is wrong with that.
+            const double beats = p.result.rate.hz() / actual;
+            CHECK_NEAR(beats, std::round(beats), 0.01);
+        }
+        // Even if most of them never arrive.
+        const Played p = play(declared, [](std::mt19937& rng) {
+            double step = 0;
+            do step += 1000.0 / 60;
+            while (rng() % 3 != 0);
+            return step;
+        });
+        CHECK(p.unevenMs < 0.3);
+        CHECK_NEAR(p.result.rate.hz(), 60, 0.01);
+    }
+}
+
+TEST(sources_without_a_frame_rate_are_shown_as_they_come) {
+    // A game, say: between 45 and 71 frames per second.
+    for (const FrameRate declared : {FrameRate{30000, 1001}, {60, 1}}) {
+        const Played p = play(declared, [](std::mt19937& rng) { return std::uniform_real_distribution<double>(14, 22)(rng); });
+        CHECK(p.unevenMs < 2);  // As far as the stamps are off.
+        CHECK(!p.result.steady);
+        CHECK_EQ(p.result.rate, declared);
+    }
+}
+
+TEST(right_frame_rates_are_left_alone) {
+    for (const FrameRate rate : {FrameRate{24000, 1001}, {25, 1}, {30000, 1001}, {60000, 1001}, {60, 1}, {47, 1}, {7, 1}}) {
+        FrameRateCheck check;
+        const auto step = static_cast<int64_t>(1e7 / rate.hz());
+        int64_t stamp = 17'000'000'000'000'000;
+        const auto send = [&](int64_t at, FieldMode field = FieldMode::Progressive) {
+            VideoFrame frame;
+            frame.rate = rate;
+            frame.format.field = field;
+            frame.timestamp100ns = at;
+            CHECK_EQ(check.add(frame), (FrameRateCheck::Result{rate, true}));
+            check.evaluate();
+        };
+        for (int i = 0; i < 300; ++i) send(stamp += step);
+        stamp += 80'000'000;  // Nothing for eight seconds.
+        for (int i = 0; i < 300; ++i) send(stamp += step);
+        stamp -= 36'000'000'000;  // The clock was an hour fast.
+        for (int i = 0; i < 300; ++i) send(stamp += step);
+        for (int i = 0; i < 300; ++i) send(kTimestampUndefined);
+        for (int i = 0; i < 300; ++i) {  // Fields come in pairs, the second with the time of the next first.
+            send(stamp += step, FieldMode::Field0);
+            send(stamp + step, FieldMode::Field1);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------

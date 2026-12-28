@@ -98,6 +98,7 @@ add_library(lp_core STATIC
   core/video/color.cpp
   core/video/color_math.cpp
   core/video/frame_pacer.cpp
+  core/video/frame_rate_check.cpp
   core/video/frame_pool.cpp
   core/video/stereo_detector.cpp
   core/video/test_pattern.cpp
