@@ -47,6 +47,8 @@ import io.github.usvg12.lumaport.core.ScreenState
 fun FlatApp(receiver: Receiver, ui: UiState, actions: Actions) {
     val stage by receiver.stage.state.collectAsStateWithLifecycle()
     val screen = stage.selected
+    // On the way here from the room. What it is about has no meaning in a window.
+    LaunchedEffect(Unit) { if (ui.panel == Panel.Place) ui.open(null) }
     val panel = ui.panel
     if (screen == null) {
         // Nothing to watch yet, so choosing something is all there is to do.

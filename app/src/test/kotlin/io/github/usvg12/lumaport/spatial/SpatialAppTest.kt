@@ -276,9 +276,12 @@ class SpatialAppTest {
     @Test fun `the picture survives a visit to Home Space`() {
         choose("Moving test picture")
         val screen = device.selected!!
+        press("Place")
         press("Home Space")
         compose.until("the window") { scene.sceneTester.spatialCapabilities.isEmpty() || SpatialCapability.SPATIAL_UI !in scene.sceneTester.spatialCapabilities }
         assertThat(environment.preferredPassthroughOpacity).isEqualTo(SpatialEnvironment.NO_PASSTHROUGH_OPACITY_PREFERENCE)
+        // There is nothing to place in a window.
+        assertThat(isThere(hasText("Back to the start"))).isFalse()
         press("Full Space")
         compose.until("the room") { isThere("screen 0") }
         compose.until("the picture") { device.hasPicture }
