@@ -34,6 +34,20 @@ target_compile_options(lp_options INTERFACE
 add_library(lp_ndi_headers INTERFACE)
 target_include_directories(lp_ndi_headers SYSTEM INTERFACE third_party/ndi/include)
 
+# A computer without the Vulkan headers gets them from the NDK. Only those: its other headers are for Android.
+if(NOT ANDROID)
+  find_path(LP_VULKAN_HEADERS vulkan/vulkan.h HINTS "$ENV{VULKAN_SDK}/include")
+  if(NOT LP_VULKAN_HEADERS)
+    file(GLOB LP_NDK_HEADERS "$ENV{ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/*/sysroot/usr/include/vulkan"
+                             "$ENV{ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/*/sysroot/usr/include/vk_video")
+    if(NOT LP_NDK_HEADERS)
+      message(FATAL_ERROR "The Vulkan headers are missing. Install them, or set ANDROID_NDK_HOME.")
+    endif()
+    file(COPY ${LP_NDK_HEADERS} DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/ndk-headers)
+    set(LP_VULKAN_HEADERS ${CMAKE_CURRENT_BINARY_DIR}/ndk-headers CACHE PATH "" FORCE)
+  endif()
+endif()
+
 # Shaders become C arrays, included by video_renderer.cpp. The NDK ships the compiler.
 find_program(LP_GLSLC glslc
   HINTS "${ANDROID_NDK}/shader-tools/${ANDROID_HOST_TAG}"
@@ -89,6 +103,9 @@ add_library(lp_core STATIC
   core/video/test_pattern.cpp
   core/video/video_frame.cpp)
 target_include_directories(lp_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${LP_SHADER_BINARY_DIR})
+if(NOT ANDROID)
+  target_include_directories(lp_core SYSTEM PUBLIC ${LP_VULKAN_HEADERS})
+endif()
 target_link_libraries(lp_core PUBLIC lp_ndi_headers Threads::Threads ${CMAKE_DL_LIBS} PRIVATE lp_options)
 
 # The resampler's inner loop is the only hot scalar code in the engine, so optimise it even in debug builds.

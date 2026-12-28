@@ -31,7 +31,7 @@ jobs:
       - name: Install a compiler and a software Vulkan device
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang glslc ninja-build mesa-vulkan-drivers vulkan-validationlayers libvulkan1
+          sudo apt-get install -y --no-install-recommends clang glslc ninja-build mesa-vulkan-drivers vulkan-validationlayers libvulkan-dev
       - name: Build
         run: |
           cmake -S engine/src/main/cpp -B build/host -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DLP_WERROR=ON -DLP_SANITIZE="${{ matrix.sanitize }}"
