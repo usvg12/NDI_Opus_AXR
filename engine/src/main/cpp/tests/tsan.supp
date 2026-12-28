@@ -11,5 +11,6 @@ deadlock:libvulkan.so
 deadlock:libVkLayer_khronos_validation.so
 mutex:libvulkan_lvp.so
 mutex:libLLVM.so
-# The genuine NDI runtime asks Avahi for sources through D-Bus, which takes its own locks in either order.
+# The genuine NDI runtime asks Avahi for sources through D-Bus, which is not instrumented either. Android has none.
+race:libdbus-1.so.3
 deadlock:libdbus-1.so.3
