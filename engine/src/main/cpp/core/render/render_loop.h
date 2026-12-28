@@ -140,6 +140,7 @@ private:
     bool blank_ = true;          ///< The surface shows, or should show, nothing.
     bool conservative_ = false;  ///< A surface could not be created as wished: stick to what always works.
     float hintedRate_ = 0;
+    std::size_t savedPipelines_ = 0;
     int failures_ = 0;
     int64_t firstFailureNs_ = 0;
 

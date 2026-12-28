@@ -1,10 +1,10 @@
 #include "core/render/gpu.h"
 
 #include <algorithm>
-#include <cstdio>
 #include <cstring>
 #include <type_traits>
 
+#include "core/base/checked_file.h"
 #include "core/base/log.h"
 
 namespace lp {
@@ -42,21 +42,6 @@ Enumerator<Item, F> enumerator(F f) {
 
 bool contains(const std::vector<VkExtensionProperties>& list, const char* name) {
     return std::any_of(list.begin(), list.end(), [&](const auto& e) { return std::strcmp(e.extensionName, name) == 0; });
-}
-
-std::vector<char> readFile(const std::string& path) {
-    std::vector<char> data;
-    if (std::FILE* f = std::fopen(path.c_str(), "rb")) {
-        std::fseek(f, 0, SEEK_END);
-        const long size = std::ftell(f);
-        std::rewind(f);
-        if (size > 0 && size < 64 << 20) {
-            data.resize(static_cast<std::size_t>(size));
-            if (std::fread(data.data(), 1, data.size(), f) != data.size()) data.clear();
-        }
-        std::fclose(f);
-    }
-    return data;
 }
 
 }  // namespace
@@ -221,10 +206,10 @@ void Gpu::createDevice(const Options& options) {
 
 void Gpu::createPipelineCache() {
     std::vector<char> data;
-    if (!pipelineCachePath_.empty()) data = readFile(pipelineCachePath_);
-    // Drivers are supposed to reject a foreign or damaged cache, but not all do so gracefully, so check the
-    // header here: length, version, vendor, device and the driver's own UUID.
-    bool usable = data.size() > sizeof(VkPipelineCacheHeaderVersionOne);
+    if (!pipelineCachePath_.empty()) data = loadChecked(pipelineCachePath_);
+    // Drivers are supposed to reject a foreign cache, but not all do so gracefully, so check the header here:
+    // length, version, vendor, device and the driver's own UUID.
+    bool usable = data.size() >= sizeof(VkPipelineCacheHeaderVersionOne);
     if (usable) {
         VkPipelineCacheHeaderVersionOne header;
         std::memcpy(&header, data.data(), sizeof header);
@@ -239,26 +224,31 @@ void Gpu::createPipelineCache() {
     }
     VkResult result = vk.CreatePipelineCache(device, &info, nullptr, &pipelineCache);
     if (result < 0 && usable) {
+        usable = false;
         info.initialDataSize = 0;
         info.pInitialData = nullptr;
         result = vk.CreatePipelineCache(device, &info, nullptr, &pipelineCache);
     }
     vkCheck(result, "vkCreatePipelineCache");
+    if (usable) savedSize_ = pipelineCacheSize();
 }
 
-void Gpu::savePipelineCache() const {
-    if (pipelineCachePath_.empty() || !pipelineCache) return;
+/// The most that could be had from the cache. It may turn out to be a little less.
+std::size_t Gpu::pipelineCacheSize() const {
     std::size_t size = 0;
-    if (vk.GetPipelineCacheData(device, pipelineCache, &size, nullptr) != VK_SUCCESS || size == 0) return;
+    return vk.GetPipelineCacheData(device, pipelineCache, &size, nullptr) == VK_SUCCESS ? size : 0;
+}
+
+void Gpu::savePipelineCache() {
+    if (pipelineCachePath_.empty() || !pipelineCache) return;
+    const std::size_t most = pipelineCacheSize();
+    if (most == savedSize_) return;
+    std::size_t size = most;
     std::vector<char> data(size);
     if (vk.GetPipelineCacheData(device, pipelineCache, &size, data.data()) != VK_SUCCESS) return;
-    // Replace the file atomically so a crash cannot leave half a cache behind.
-    const std::string temporary = pipelineCachePath_ + ".tmp";
-    std::FILE* f = std::fopen(temporary.c_str(), "wb");
-    if (!f) return;
-    const bool written = std::fwrite(data.data(), 1, size, f) == size;
-    if (std::fclose(f) == 0 && written) std::rename(temporary.c_str(), pipelineCachePath_.c_str());
-    else std::remove(temporary.c_str());
+    data.resize(size);
+    // Every screen has a device of its own, and several may well come here at the same moment.
+    if (saveChecked(pipelineCachePath_, data)) savedSize_ = most;
 }
 
 uint32_t Gpu::memoryType(uint32_t allowed, VkMemoryPropertyFlags required, VkMemoryPropertyFlags preferred) const {

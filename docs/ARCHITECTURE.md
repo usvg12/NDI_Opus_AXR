@@ -61,7 +61,9 @@ ones with the help of two more threads), and runs these passes, leaving out what
 | finish | Part of the last pass: exact rounding with noise in place of banding, and transparency as Android expects it. |
 
 Only one picture is in the works at a time. Buffers are presented in mailbox mode, where a new picture replaces one that has
-not been shown yet.
+not been shown yet. Every viewer has a graphics device of its own, so that trouble with one does not reach the others.
+Shaders are compiled when they are first needed, and written to a file at once, because Android ends apps in the background
+without notice. From then on, the first picture does not have to wait for them.
 
 **Size.** The compositor of a headset resamples whatever it is given with a simple filter. That is fine when the picture is
 about as dense as the display, but it shimmers with more pixels and blurs with fewer. So LumaPort scales by itself, to 1.15

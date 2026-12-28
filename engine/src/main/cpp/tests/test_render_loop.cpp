@@ -1,12 +1,17 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
 #include <functional>
 #include <mutex>
 #include <random>
+#include <string>
 #include <thread>
 #include <utility>
 
+#include "core/base/checked_file.h"
 #include "core/base/clock.h"
 #include "core/render/render_loop.h"
 #include "tests/gpu_harness.h"
@@ -38,10 +43,12 @@ struct Fixture {
     std::unique_ptr<RenderLoop> loop;
     uint64_t sequence = 0;
 
-    explicit Fixture(std::function<void(Gpu&)> tamperWith = {}, bool validation = true) : tamper(std::move(tamperWith)) {
+    explicit Fixture(std::function<void(Gpu&)> tamperWith = {}, bool validation = true, const std::string& pipelineCachePath = {})
+        : tamper(std::move(tamperWith)) {
         lptest::GpuHarness::get();  // Skips the test if there is no Vulkan at all.
         RenderLoop::Config config;
         config.validation = validation;
+        config.pipelineCachePath = pipelineCachePath;
         config.onShown = [this](const RenderLoop::ShownFrame& f) {
             std::lock_guard lock(mutex);
             shown.push_back(f);
@@ -421,7 +428,52 @@ void tamper(Gpu& gpu) {
     gRealAcquire = std::exchange(gpu.vk.AcquireNextImageKHR, acquireOrRefuse);
     gRealCreateSwapchain = std::exchange(gpu.vk.CreateSwapchainKHR, createOrFail);
 }
+
+std::atomic<std::size_t> gCacheSize{0};
+std::atomic<int> gCacheReads{0};
+VKAPI_ATTR VkResult VKAPI_CALL readCache(VkDevice, VkPipelineCache, std::size_t* size, void* data) {
+    if (!data) {
+        *size = gCacheSize + 100;  // Drivers are free to promise too much.
+        return VK_SUCCESS;
+    }
+    *size = gCacheSize;
+    std::memset(data, 7, *size);
+    ++gCacheReads;
+    return VK_SUCCESS;
+}
 }  // namespace
+
+TEST(loop_keeps_what_it_has_compiled_even_if_it_is_killed) {
+    std::string directory = (std::filesystem::temp_directory_path() / "lumaport-XXXXXX").string();
+    REQUIRE(mkdtemp(directory.data()) != nullptr);
+    const std::string path = directory + "/pipelines.bin";
+    const auto kept = [&] { return loadChecked(path).size(); };
+    gCacheReads = 0;
+    gCacheSize = 1000;
+    {
+        Fixture f([](Gpu& gpu) { gpu.vk.GetPipelineCacheData = readCache; }, true, path);
+        f.loop->setWindow(std::make_shared<FakeWindow>());
+        f.loop->submit(f.frame());
+        CHECK(eventually([&] { return kept() == 1000; }));  // While everything is still running.
+        // Another kind of picture needs other shaders, but this device has known them all along.
+        f.loop->submit(f.frame(320, 180, PixelFormat::BGRA));
+        REQUIRE(f.waitForShown(2));
+        REQUIRE(eventually([&] { return f.framesHeld == 0; }));
+        gCacheSize = 2000;
+        f.loop->submit(f.frame(320, 90, PixelFormat::UYVY, FieldMode::Field0));
+        CHECK(eventually([&] { return kept() == 2000; }));
+    }
+    CHECK_EQ(gCacheReads.load(), 2);
+    {
+        // What is there now means nothing to the real driver, which has to do without and then puts it right.
+        Fixture f({}, true, path);
+        f.loop->setWindow(std::make_shared<FakeWindow>());
+        f.loop->submit(f.frame());
+        CHECK(f.waitForShown(1));
+        CHECK(eventually([&] { return kept() != 0 && kept() != 2000; }));
+    }
+    std::filesystem::remove_all(directory);
+}
 
 TEST(loop_rebuilds_a_lost_device) {
     Fixture f(tamper);

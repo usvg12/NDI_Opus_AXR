@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstddef>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -58,8 +59,9 @@ public:
 
     uint32_t memoryType(uint32_t allowed, VkMemoryPropertyFlags required, VkMemoryPropertyFlags preferred = 0) const;
 
-    /// Writes the pipeline cache out, if it was given a path. Failures are ignored: it is only a cache.
-    void savePipelineCache() const;
+    /// Writes the pipeline cache out, if it was given a path and there is anything new in it. Failures are ignored:
+    /// it is only a cache.
+    void savePipelineCache();
 
     /// Problems reported by the validation layers so far, in this process. Tests require it to stay at zero.
     static int validationErrors() { return validationErrors_.load(); }
@@ -68,6 +70,7 @@ private:
     void createInstance(const Options& options);
     void createDevice(const Options& options);
     void createPipelineCache();
+    std::size_t pipelineCacheSize() const;
     void destroy();
 
     static VKAPI_ATTR VkBool32 VKAPI_CALL onMessage(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
@@ -75,6 +78,7 @@ private:
                                                     const VkDebugUtilsMessengerCallbackDataEXT* data, void* user);
 
     std::string pipelineCachePath_;
+    std::size_t savedSize_ = 0;  ///< pipelineCacheSize() when the file was last read or written.
     VkDebugUtilsMessengerEXT messenger_ = VK_NULL_HANDLE;
     static std::atomic<int> validationErrors_;
 };

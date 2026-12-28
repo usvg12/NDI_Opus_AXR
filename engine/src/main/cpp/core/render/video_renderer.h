@@ -58,6 +58,8 @@ public:
 
     /// Passes run by the last record(), for tests and diagnostics.
     int lastPassCount() const { return passCount_; }
+    /// How many different pipelines have been needed so far.
+    std::size_t pipelineCount() const { return pipelines_.size(); }
 
 private:
     enum class Shader : uint8_t { Unpack, Deinterlace, Scale };

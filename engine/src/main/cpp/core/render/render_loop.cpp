@@ -408,6 +408,11 @@ bool RenderLoop::draw(const RenderOptions& options, EyeSize size, bool blank, in
     }
     if (config_.onWork && newest_.intervalNs > 0) config_.onWork(finished - workStartNs, newest_.intervalNs);
     if (isNew && config_.onShown) config_.onShown({newest_.sequence, newest_.arrivalNs, newest_.dueNs, presented, finished});
+    if (const std::size_t pipelines = renderer_->pipelineCount(); pipelines != savedPipelines_) {
+        // Compiling them took far longer than this does, and nobody is told before an app is killed in the background.
+        gpu_->savePipelineCache();
+        savedPipelines_ = pipelines;
+    }
     return true;
 }
 
@@ -443,6 +448,7 @@ void RenderLoop::createGpu() {
         vkCheck(vk.CreateQueryPool(gpu_->device, &query, nullptr, &queries_), "vkCreateQueryPool");
     }
     renderer_ = std::make_unique<VideoRenderer>(*gpu_);
+    savedPipelines_ = 0;
     hasNewFrame_ = false;
     std::lock_guard lock(statsMutex_);
     stats_.device = gpu_->properties.deviceName;

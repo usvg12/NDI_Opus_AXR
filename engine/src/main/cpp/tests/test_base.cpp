@@ -1,8 +1,14 @@
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <thread>
+#include <vector>
 
+#include "core/base/checked_file.h"
 #include "core/base/clock.h"
 #include "core/base/json.h"
 #include "core/base/unicode.h"
@@ -88,6 +94,56 @@ TEST(ndi_config_disables_multicast_by_default) {
     CHECK_EQ(toNdiConfigJson(c),
              std::string(R"({"ndi":{"networks":{"ips":"","discovery":"10.1.1.1"},"groups":{"recv":"Stage \"A\""},)"
                          R"("multicast":{"recv":{"enable":false}}}})"));
+}
+
+TEST(checked_files_are_whole_or_not_there) {
+    std::string directory = (std::filesystem::temp_directory_path() / "lumaport-XXXXXX").string();
+    REQUIRE(mkdtemp(directory.data()) != nullptr);
+    const std::string path = directory + "/file";
+    CHECK(loadChecked(path).empty());
+    CHECK(!saveChecked(directory + "/nowhere/file", {'x'}));
+
+    // Several writers and a reader at once. Everybody writes something of their own.
+    std::atomic<int> writing{4};
+    std::vector<std::thread> writers;
+    for (int i = 0; i < 4; ++i) {
+        writers.emplace_back([&, i] {
+            for (int k = 0; k < 100; ++k) CHECK(saveChecked(path, std::vector<char>(static_cast<std::size_t>(20000 * (i + 1)), static_cast<char>('a' + i))));
+            --writing;
+        });
+    }
+    int read = 0;
+    while (writing > 0 || read == 0) {
+        const std::vector<char> data = loadChecked(path);
+        if (data.empty()) {
+            CHECK_EQ(read, 0);  // Once there is a file, there always is one.
+            continue;
+        }
+        ++read;
+        CHECK_EQ(data.size(), static_cast<std::size_t>(20000 * (data.front() - 'a' + 1)));
+        CHECK_EQ(data.front(), data.back());
+    }
+    for (std::thread& writer : writers) writer.join();
+    CHECK_EQ(std::distance(std::filesystem::directory_iterator(directory), {}), std::ptrdiff_t{1});  // Nothing is left behind.
+
+    // Damage of any kind, anywhere.
+    const std::vector<char> good = {'s', 'h', 'a', 'd', 'e', 'r', 's'};
+    REQUIRE(saveChecked(path, good));
+    CHECK(loadChecked(path) == good);
+    const auto size = std::filesystem::file_size(path);
+    for (std::uintmax_t at = 0; at < size; ++at) {
+        REQUIRE(saveChecked(path, good));
+        std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
+        file.seekg(static_cast<std::streamoff>(at));
+        const int before = file.get();
+        file.seekp(static_cast<std::streamoff>(at));
+        file.put(static_cast<char>(before ^ 1));
+        file.close();
+        CHECK(loadChecked(path).empty());
+        std::filesystem::resize_file(path, at);
+        CHECK(loadChecked(path).empty());
+    }
+    std::filesystem::remove_all(directory);
 }
 
 TEST(sample_window_percentiles) {

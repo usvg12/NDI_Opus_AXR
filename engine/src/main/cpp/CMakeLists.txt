@@ -73,6 +73,7 @@ endforeach()
 add_library(lp_core STATIC
   ${LP_SHADER_OUTPUTS}
   core/audio/audio_pipeline.cpp
+  core/base/checked_file.cpp
   core/base/json.cpp
   core/base/log.cpp
   core/base/parallel_copy.cpp
