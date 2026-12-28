@@ -88,10 +88,10 @@ fun SourcesPane(
         Searching(onAddAddress)
     }
 
-    for ((host, sources) in state.sources.groupBy { it.host }.toSortedMap(String.CASE_INSENSITIVE_ORDER)) {
+    for ((host, sources) in state.sources.byHost()) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (host.isNotEmpty()) GroupTitle(R.drawable.ic_computer, host)
-            for (source in sources.sortedBy { it.channel.lowercase() }) {
+            for (source in sources) {
                 SourceRow(R.drawable.ic_sources, source.channel, null, source.name in open, canAdd, { onOpen(source, false) }, { onOpen(source, true) })
             }
         }
@@ -110,6 +110,13 @@ fun SourcesPane(
     }
     Spacer(Modifier.size(4.dp))
 }
+
+/** Capitals only matter where nothing else makes a difference. */
+private val alphabetical = String.CASE_INSENSITIVE_ORDER.then(naturalOrder())
+
+/** Every computer with its sources, in an order that does not depend on which was found first. */
+fun List<NdiSource>.byHost(): Map<String, List<NdiSource>> =
+    sortedWith(compareBy(alphabetical, NdiSource::host).thenBy(alphabetical, NdiSource::channel)).groupBy { it.host }
 
 /** The terms of the NDI library ask for this wherever NDI is used. */
 @Composable
