@@ -1,6 +1,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <filesystem>
 #include <functional>
 #include <mutex>
 #include <thread>
@@ -75,6 +76,20 @@ TEST(runtime_that_refuses_to_start_is_reported) {
     h.fake->failInitialize(true);
     CHECK_EQ(NdiRuntime::load({LP_FAKE_NDI_PATH}).status, NdiRuntime::LoadStatus::InitializeFailed);
     h.fake->failInitialize(false);
+}
+
+TEST(runtime_that_refuses_to_start_gives_way_to_the_next) {
+    Harness h;
+    const std::string another = std::string(LP_FAKE_NDI_PATH) + ".another";
+    std::filesystem::copy_file(LP_FAKE_NDI_PATH, another, std::filesystem::copy_options::overwrite_existing);
+    h.fake->failInitialize(true);
+    const auto loaded = NdiRuntime::load({LP_FAKE_NDI_PATH, another, "/nonexistent/libndi.so"});
+    h.fake->failInitialize(false);
+    std::filesystem::remove(another);
+    CHECK_EQ(loaded.status, NdiRuntime::LoadStatus::Ok);
+    CHECK_EQ(loaded.path, another);
+    CHECK(loaded.runtime != nullptr);
+    CHECK_EQ(loaded.detail, std::string());
 }
 
 TEST(runtime_version_is_understood) {

@@ -82,22 +82,22 @@ NdiRuntime::LoadResult NdiRuntime::load(const std::vector<std::string>& candidat
         if (std::string missing = resolve(handle, api); !missing.empty()) {
             result.status = LoadStatus::NotNdi;
             result.detail = "missing " + missing;
-            LP_LOGW(kTag, "%s is not a usable NDI runtime: %s", path.c_str(), result.detail.c_str());
-            dlclose(handle);  // Nothing in it has run beyond its constructors.
-            continue;
-        }
-        if (api.is_supported_CPU && !api.is_supported_CPU()) {
+        } else if (api.is_supported_CPU && !api.is_supported_CPU()) {
             result.status = LoadStatus::UnsupportedCpu;
-            result.detail = "the runtime reports that this CPU is not supported";
-            return result;
-        }
-        if (!api.initialize()) {
+            result.detail = "it reports that this CPU is not supported";
+        } else if (!api.initialize()) {
             result.status = LoadStatus::InitializeFailed;
             result.detail = "NDIlib_initialize returned false";
-            return result;
+        } else {
+            result.status = LoadStatus::Ok;
+        }
+        if (result.status != LoadStatus::Ok) {
+            LP_LOGW(kTag, "%s is not a usable NDI runtime: %s", path.c_str(), result.detail.c_str());
+            // Nothing in it is running. Were it to stay, the linker would take it for any other of the same name.
+            dlclose(handle);
+            continue;
         }
         result.runtime = std::shared_ptr<NdiRuntime>(new NdiRuntime(api));
-        result.status = LoadStatus::Ok;
         result.detail.clear();
         LP_LOGI(kTag, "Loaded %s: %s", path.c_str(), result.runtime->version().c_str());
         return result;
