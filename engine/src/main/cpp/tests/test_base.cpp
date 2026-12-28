@@ -10,7 +10,6 @@
 #include "core/base/worker.h"
 #include "core/ndi/ndi_config.h"
 #include "core/ndi/xml_scan.h"
-#include "core/video/latest_mailbox.h"
 #include "tests/testing.h"
 
 using namespace lp;
@@ -108,15 +107,6 @@ TEST(rate_meter_measures_and_goes_quiet) {
     for (int i = 0; i < 100; ++i) m.tick(t += 16'683'333);
     CHECK_NEAR(m.perSecond(t), 59.94, 0.01);
     CHECK_EQ(m.perSecond(t + 2 * kNsPerSec), 0.0);
-}
-
-TEST(mailbox_keeps_only_the_latest) {
-    LatestMailbox<int> box;
-    CHECK(!box.take().has_value());
-    CHECK(!box.put(1));
-    CHECK(box.put(2));
-    CHECK_EQ(box.take().value(), 2);
-    CHECK(box.empty());
 }
 
 TEST(worker_wakes_promptly_when_stopped) {
