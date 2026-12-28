@@ -365,7 +365,10 @@ namespace {
 std::atomic<int> gLoseDeviceIn{-1};
 std::atomic<int> gOutOfDate{0};
 std::atomic<int> gFailSwapchains{0};
+std::atomic<int> gFailPresent{0};  ///< The error to answer the next presentation with, once.
+std::atomic<int> gPresented{0};
 PFN_vkQueueSubmit gRealSubmit;
+PFN_vkQueuePresentKHR gRealPresent;
 PFN_vkAcquireNextImageKHR gRealAcquire;
 PFN_vkCreateSwapchainKHR gRealCreateSwapchain;
 
@@ -388,8 +391,14 @@ VKAPI_ATTR VkResult VKAPI_CALL createOrFail(VkDevice d, const VkSwapchainCreateI
     }
     return gRealCreateSwapchain(d, c, a, s);
 }
+VKAPI_ATTR VkResult VKAPI_CALL presentOrFail(VkQueue queue, const VkPresentInfoKHR* info) {
+    if (const int error = gFailPresent.exchange(0)) return static_cast<VkResult>(error);
+    ++gPresented;
+    return gRealPresent(queue, info);
+}
 void tamper(Gpu& gpu) {
     gRealSubmit = std::exchange(gpu.vk.QueueSubmit, submitOrLose);
+    gRealPresent = std::exchange(gpu.vk.QueuePresentKHR, presentOrFail);
     gRealAcquire = std::exchange(gpu.vk.AcquireNextImageKHR, acquireOrRefuse);
     gRealCreateSwapchain = std::exchange(gpu.vk.CreateSwapchainKHR, createOrFail);
 }
@@ -431,6 +440,30 @@ TEST(loop_replaces_an_outdated_swapchain_without_losing_the_frame) {
     f.loop->submit(f.frame());
     REQUIRE(f.waitForShown(3));
     CHECK_EQ(f.last().sequence, 3u);
+}
+
+TEST(loop_presents_a_frame_again_if_that_failed) {
+    NoValidationErrors guard;
+    for (const VkResult error : {VK_ERROR_OUT_OF_DATE_KHR, VK_ERROR_SURFACE_LOST_KHR}) {
+        Fixture f(tamper);
+        f.loop->setWindow(std::make_shared<FakeWindow>());
+        f.loop->submit(f.frame());
+        REQUIRE(f.waitForShown(1));
+        const int before = gPresented;
+        gFailPresent = error;
+        f.loop->submit(f.frame());  // The only one: a sender of still pictures may never send another.
+        REQUIRE(f.waitForShown(2));
+        CHECK_EQ(f.last().sequence, 2u);
+        CHECK_EQ(gFailPresent.load(), 0);
+        CHECK(gPresented > before);
+        // From here on everything is as it was.
+        for (std::size_t i = 3; i < 10; ++i) {
+            f.loop->submit(f.frame());
+            REQUIRE(f.waitForShown(i));
+        }
+        CHECK_EQ(f.gpusCreated.load(), 1);
+        CHECK_EQ(f.loop->stats().recoveries, error == VK_ERROR_SURFACE_LOST_KHR ? 1 : 0);
+    }
 }
 
 TEST(loop_retries_a_window_that_is_not_ready) {

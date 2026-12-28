@@ -295,7 +295,7 @@ void RenderLoop::step() {
     if (!hasNewFrame_ && !dirty && !resized) return;
 
     if (!draw(options, size, blank_, workStart)) {
-        // No buffer to draw into just now. Keep the picture and come back shortly.
+        // No buffer to draw into just now, or it was not accepted. Keep the picture and come back shortly.
         std::lock_guard lock(mutex_);
         dirty_ = true;
         retryAtNs_ = nowNs() + 10 * kNsPerMs;
@@ -372,8 +372,10 @@ bool RenderLoop::draw(const RenderOptions& options, EyeSize size, bool blank, in
     submit.pCommandBuffers = &commands_;
     submit.signalSemaphoreCount = 1;
     submit.pSignalSemaphores = &slot.drawn;
+    // Here rather than after the wait below, because an error in presenting skips that.
+    vkCheck(vk.ResetFences(gpu_->device, 1, &finished_), "vkResetFences");
     vkCheck(vk.QueueSubmit(gpu_->queue, 1, &submit, finished_), "vkQueueSubmit");
-    target_->present(slot);
+    const bool accepted = target_->present(slot) == SurfaceTarget::Status::Ok;
     const int64_t presented = nowNs();
 
     // The next frame could not start before this one is done in any case, and waiting here gives an honest
@@ -381,7 +383,7 @@ bool RenderLoop::draw(const RenderOptions& options, EyeSize size, bool blank, in
     const VkResult waited = vk.WaitForFences(gpu_->device, 1, &finished_, VK_TRUE, kGpuTimeoutNs);
     if (waited == VK_TIMEOUT) throw GpuError(VK_ERROR_DEVICE_LOST, "the GPU stopped responding");
     vkCheck(waited, "vkWaitForFences");
-    vkCheck(vk.ResetFences(gpu_->device, 1, &finished_), "vkResetFences");
+    if (!accepted) return false;
     const int64_t finished = nowNs();
 
     if (queries_) {
