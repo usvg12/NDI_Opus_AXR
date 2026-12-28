@@ -79,10 +79,10 @@ class LumaEngineTest {
                 assertThat(aspectRatio(StereoLayout.Mono)).isWithin(0.01f).of(16f / 9)
             }
 
-            // Somebody has to listen, or the sound never starts.
+            // Somebody has to listen, or the sound never starts. It beeps once a second.
             val buffer = ByteBuffer.allocateDirect(480 * 8).order(ByteOrder.nativeOrder())
             var loudest = 0f
-            repeat(100) {
+            repeat(200) {
                 assertThat(viewer.renderAudio(buffer, 480)).isTrue()
                 for (i in 0 until 960) loudest = maxOf(loudest, abs(buffer.getFloat(i * 4)))
                 Thread.sleep(10)
