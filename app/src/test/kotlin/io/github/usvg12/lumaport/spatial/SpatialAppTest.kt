@@ -701,7 +701,8 @@ class SpatialAppTest {
         assertThat(device.ndi.connected).isEqualTo(1)
         assertThat(device.ndi.searching).isTrue()
         device.passUntil("silence") { device.ndi.connected == 0 && !device.ndi.searching && wifi.activeLockCount == 0 }
-        assertThat(device.selected!!.state.value.viewer.state).isEqualTo(PlayerState.Paused)
+        // The connection goes first, and word of it follows.
+        device.passUntil("the pause") { device.selected!!.state.value.viewer.state == PlayerState.Paused }
 
         scenario.moveToState(Lifecycle.State.RESUMED)
         compose.until("the picture", { device.describe() }) { device.hasPicture && device.selected!!.state.value.viewer.state == PlayerState.Live }
