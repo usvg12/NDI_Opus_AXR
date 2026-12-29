@@ -1,0 +1,102 @@
+name: Check
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    # A pull request from within the repository has been checked when it was pushed.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    name: Engine (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: plain, sanitize: "" }
+          - { name: address and undefined behaviour, sanitize: "address,undefined" }
+          - { name: threads, sanitize: thread }
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install a compiler and a software Vulkan device
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang glslc ninja-build mesa-vulkan-drivers vulkan-validationlayers libvulkan-dev
+          sudo locale-gen de_DE.UTF-8  # A country with a decimal comma.
+      - name: Build
+        run: |
+          cmake -S engine/src/main/cpp -B build/host -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DLP_WERROR=ON -DLP_SANITIZE="${{ matrix.sanitize }}"
+          cmake --build build/host
+      - name: Make room for the thread sanitizer
+        if: matrix.sanitize == 'thread'
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - name: Test
+        # Only with the software device. Some of the drivers for real ones leak a little if there is none.
+        run: |
+          export VK_DRIVER_FILES=$(echo /usr/share/vulkan/icd.d/lvp_icd*.json)
+          ctest --test-dir build/host --output-on-failure
+        env:
+          UBSAN_OPTIONS: print_stacktrace=1
+          TSAN_OPTIONS: suppressions=${{ github.workspace }}/engine/src/main/cpp/tests/tsan.supp history_size=4
+
+  app:
+    # A pull request from within the repository has been checked when it was pushed.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    name: App
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+          # Every branch keeps what it has downloaded, not only main. Maven Central refuses those who come too often.
+          cache-read-only: ${{ github.event_name != 'push' }}
+      - name: Keep the Android libraries that Robolectric downloads by itself
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('gradle/libs.versions.toml') }}
+      - name: Install a software Vulkan device
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
+      - name: Install the Android platform and the native toolchain
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "ndk;29.0.14206865" "cmake;4.1.2"
+      - name: Test
+        run: ./gradlew testDebugUnitTest
+      - name: Check
+        run: ./gradlew lintDebug
+      - name: Build
+        # The tests for a real device as well, so that they are ready when somebody has one.
+        run: ./gradlew assembleRelease assembleDebugAndroidTest
+      - name: Keep the app
+        uses: actions/upload-artifact@v6
+        with:
+          name: LumaPort
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+      - name: Keep the reports of what went wrong
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: reports
+          path: |
+            */build/reports
+            */build/test-results

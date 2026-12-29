@@ -1,0 +1,33 @@
+# Unity generated
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+*.unitypackage
+sysinfo.txt
+
+# Visual Studio / Rider
+*.csproj
+*.sln
+*.suo
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.pdb
+*.mdb
+*.opendb
+
+# NDI SDK binaries (must be downloaded separately)
+Assets/Plugins/NDI/libndi.so
+Assets/Plugins/NDI/Android/
+Assets/Plugins/NDI/Processing.NDI.Lib.dll
+Assets/Plugins/NDI/*.bundle
+Assets/Plugins/NDI/*.dylib
+!Assets/Plugins/**/*.aar
+
+# TextMeshPro (auto-generated)
+Assets/TextMesh Pro/

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The settings move to a new device. An imported NDI library does not: it may be for another processor. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="settings.json" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="settings.json" />
+    </device-transfer>
+</data-extraction-rules>
