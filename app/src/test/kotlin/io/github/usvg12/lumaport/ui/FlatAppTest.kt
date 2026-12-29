@@ -149,8 +149,11 @@ class FlatAppTest {
         }
         compose.until("the question") { isThere("The NDI library is missing") }
         pick("This is the read-me".toByteArray())
-        check("That is not the NDI library. The right file is called libndi.so.")
+        val wrongFile = "That is not the NDI library. The right file is called libndi.so."
+        check(wrongFile)
         press("Settings")
+        assertThat(isThere(wrongFile)).isFalse()
+        compose.onNodeWithText("Finding sources").assertIsDisplayed()
         pick(null)
         check("The file could not be read.")
     }

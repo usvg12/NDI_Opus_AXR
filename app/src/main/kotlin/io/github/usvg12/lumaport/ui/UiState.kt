@@ -40,6 +40,7 @@ class UiState {
 
     fun open(panel: Panel?) {
         this.panel = panel
+        importResult = null  // Old news.
         showControls()
     }
 
