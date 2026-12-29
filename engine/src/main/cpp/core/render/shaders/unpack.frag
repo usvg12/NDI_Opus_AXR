@@ -122,6 +122,10 @@ void main() {
     }
 
     if (kKey) {
+        if (kLayout == kRgba) {  // It is the chroma that tells what to remove. `toRgb` expects this as well.
+            float luma = dot(params.luma.xyz, samples);
+            samples = vec3(luma, 0.5 * (samples.b - luma) / (1.0 - params.luma.z), 0.5 * (samples.r - luma) / (1.0 - params.luma.x));
+        }
         // Distance from the key colour in the chroma plane decides how much of the pixel is background.
         vec2 c = samples.yz - params.despill.w;
         alpha *= smoothstep(params.key.z, params.key.w, distance(c, params.key.xy));

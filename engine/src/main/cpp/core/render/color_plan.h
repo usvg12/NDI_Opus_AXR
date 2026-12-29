@@ -64,10 +64,11 @@ struct PassParams {
     float despill[4] = {};
     float tone[4] = {};
     float dither[4] = {};
+    float luma[4] = {};
     int32_t picture[4] = {};
     int32_t field[4] = {};
 };
-static_assert(sizeof(PassParams) == 192);
+static_assert(sizeof(PassParams) == 208);
 
 /// How to turn one kind of source into one kind of output.
 struct ColorPlan {

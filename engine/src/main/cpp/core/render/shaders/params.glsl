@@ -7,6 +7,7 @@ layout(set = 0, binding = 4, std140) uniform Params {
     vec4 despill;      // xy: unit vector towards the key colour; z: strength; w: chroma value of grey.
     vec4 tone;         // x: source peak (nits), y: display peak (nits), z: HLG system gamma, w: display gamma.
     vec4 dither;       // x: above 0 to dither; yz: per-frame noise offset; w: highest code of the surface.
+    vec4 luma;         // xyz: weights of R, G and B in Y. For keying RGB sources.
     ivec4 picture;     // xy: size in pixels; z: width of one eye (chroma must not cross); w: flags, see below.
     ivec4 field;       // x: parity of the newest field; y: earlier fields available; zw: where to start reading,
                        //    to exchange the two eyes.
