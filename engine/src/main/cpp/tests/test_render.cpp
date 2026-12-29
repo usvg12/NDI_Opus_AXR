@@ -444,24 +444,52 @@ TEST(on_black_equals_blending_over_black) {
 TEST(keying_removes_the_screen_and_its_spill) {
     NoValidationErrors guard;
     GpuHarness& h = GpuHarness::get();
-    TestFrame f = TestFrame::make(PixelFormat::P216, 48, 8);
-    const auto paint = [&](int x0, Vec3 rgb) {
-        const Vec3 c = rgbToYcc(Matrix::Bt709) * rgb;
-        for (int y = 0; y < 8; ++y) for (int x = x0; x < x0 + 16; ++x) {
-            f.setYcc(x, y, static_cast<int>(256 * (16 + 219 * c[0])), static_cast<int>(256 * (128 + 224 * c[1])), static_cast<int>(256 * (128 + 224 * c[2])));
-        }
-    };
-    paint(0, {0.1, 0.85, 0.15});     // Unevenly lit screen.
-    paint(16, {0.8, 0.6, 0.5});      // Skin.
-    paint(32, {0.6, 0.72, 0.6});     // Grey hair with green light on it.
-    PictureSettings s = plain();
-    s.key = true;
-    const Readback r = h.show(f.frame, {48, 8, VK_FORMAT_R8G8B8A8_UNORM}, s);
-    CHECK_NEAR(r.at(6, 4)[3], 0, 0.01);
-    CHECK_NEAR(r.at(24, 4)[3], 1, 0.01);
-    CHECK_NEAR(r.at(24, 4)[0], 0.8, 0.02);
-    CHECK_NEAR(r.at(40, 4)[3], 1, 0.02);
-    CHECK(r.at(40, 4)[1] - r.at(40, 4)[0] < 0.05);
+    const PixelFormat formats[] = {PixelFormat::P216, PixelFormat::NA48, PixelFormat::BGRA, PixelFormat::BGRX, PixelFormat::RGBA, PixelFormat::RGBX};
+    for (PixelFormat pixel : formats) {
+        TestFrame f = TestFrame::make(pixel, 48, 8);
+        const auto paint = [&](int x0, Vec3 rgb) {
+            const Vec3 c = rgbToYcc(Matrix::Bt709) * rgb;
+            const int unit = 1 << (f.frame.format.bitDepth() - 8);
+            const auto code = [](double v) { return static_cast<int>(std::lround(v)); };
+            for (int y = 0; y < 8; ++y) for (int x = x0; x < x0 + 16; ++x) {
+                if (f.frame.format.isRgb()) f.setRgb(x, y, code(255 * rgb[0]), code(255 * rgb[1]), code(255 * rgb[2]), 255);
+                else f.setYcc(x, y, code(unit * (16 + 219 * c[0])), code(unit * (128 + 224 * c[1])), code(unit * (128 + 224 * c[2])));
+            }
+        };
+        paint(0, {0.1, 0.85, 0.15});     // Unevenly lit screen.
+        paint(16, {0.8, 0.6, 0.5});      // Skin.
+        paint(32, {0.6, 0.72, 0.6});     // Grey hair with green light on it.
+        PictureSettings s = plain();
+        s.key = true;
+        const Readback r = h.show(f.frame, {48, 8, VK_FORMAT_R8G8B8A8_UNORM}, s);
+        bool right = CHECK_NEAR(r.at(6, 4)[3], 0, 0.01);
+        right &= CHECK_NEAR(r.at(24, 4)[3], 1, 0.01);
+        right &= CHECK_NEAR(r.at(24, 4)[0], 0.8, 0.02);
+        right &= CHECK_NEAR(r.at(24, 4)[1], 0.6, 0.02);
+        right &= CHECK_NEAR(r.at(24, 4)[2], 0.5, 0.02);
+        right &= CHECK_NEAR(r.at(40, 4)[3], 1, 0.02);
+        right &= CHECK_NEAR(std::max(r.at(40, 4)[1] - r.at(40, 4)[0], 0.0), 0, 0.05);
+        if (!right) std::printf("    with %s\n", toString(pixel));
+    }
+}
+
+TEST(keying_leaves_everything_else_as_it_is) {
+    NoValidationErrors guard;
+    GpuHarness& h = GpuHarness::get();
+    for (Matrix matrix : {Matrix::Bt601, Matrix::Bt709, Matrix::Bt2020}) {
+        TestFrame f = TestFrame::make(PixelFormat::BGRA, 64, 2);
+        for (int x = 0; x < 64; ++x) for (int y = 0; y < 2; ++y) f.setRgb(x, y, 100 + x, 60 + x / 2, 90 + x, 100 + 2 * x);
+        f.frame.color.matrix = matrix;
+        PictureSettings s = plain();
+        s.useAlpha = true;
+        s.contrast = 1.2f;
+        s.brightness = 0.05f;
+        s.saturation = 0.7f;
+        const Readback without = h.show(f.frame, {64, 2, VK_FORMAT_R8G8B8A8_UNORM}, s);
+        s.key = true;
+        const Readback with = h.show(f.frame, {64, 2, VK_FORMAT_R8G8B8A8_UNORM}, s);
+        CHECK_NEAR(worstError(with, [&](int x, int y) { return without.at(x, y); }), 0, 1.01 / 255);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------

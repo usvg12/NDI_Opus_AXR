@@ -61,7 +61,7 @@ ColorPlan planColor(const VideoFormat& format, const ColorDescription& described
     plan.sixteenBit = bits > 8;
     const bool rgb = plan.layout == UnpackLayout::Rgba;
     if (format.hasAlpha() && s.useAlpha) plan.alpha = rgb ? UnpackAlpha::Texel : UnpackAlpha::Plane;
-    plan.key = s.key && !rgb;
+    plan.key = s.key;
     PassParams& p = plan.params;
     if (s.opaque) p.picture[3] |= kOnBlack;
 
@@ -70,20 +70,24 @@ ColorPlan planColor(const VideoFormat& format, const ColorDescription& described
     const double contrast = std::clamp(static_cast<double>(s.contrast), 0.0, 4.0);
     const double brightness = std::clamp(static_cast<double>(s.brightness), -1.0, 1.0);
     const double saturation = std::clamp(static_cast<double>(s.saturation), 0.0, 4.0);
-    if (rgb) {
-        const LumaWeights w = lumaWeights(color.matrix);
-        const std::array<double, 3> luma = {w.kr, w.kg(), w.kb};
+    const LumaWeights w = lumaWeights(color.matrix);
+    const std::array<double, 3> luma = {w.kr, w.kg(), w.kb};
+    if (rgb && (format.pixel == PixelFormat::BGRA || format.pixel == PixelFormat::BGRX)) p.picture[3] |= kSwapRedAndBlue;
+    if (rgb && !plan.key) {
         for (std::size_t i = 0; i < 3; ++i) {
             std::array<double, 3> row{};
             for (std::size_t j = 0; j < 3; ++j) row[j] = contrast * ((1 - saturation) * luma[j] + (i == j ? saturation : 0));
             storeRow(p.toRgb[i], row, brightness);
         }
-        if (format.pixel == PixelFormat::BGRA || format.pixel == PixelFormat::BGRX) p.picture[3] |= kSwapRedAndBlue;
     } else {
         LimitedRange range = limitedRange(bits);
         if (s.fullRange) {
             range.black = 0;
             range.lumaScale = range.chromaScale = 1;
+        }
+        if (rgb) {  // Keying needs chroma, which the shader calculates: exactly, and centred at 0.
+            range = {.black = 0, .lumaScale = 1, .neutral = 0, .chromaScale = 1};
+            storeRow(p.luma, luma, 0);
         }
         const Mat3 m = yccToRgb(color.matrix);
         const double chromaGain = contrast * saturation * range.chromaScale;
