@@ -68,7 +68,7 @@ fun AppPane(
     if (problem != null) Hint(problem.detail)
     if (runtime.version.isNotEmpty()) Hint(runtime.version)
     if (runtime.detail.isNotEmpty()) Hint(runtime.detail)
-    if (importResult != null) Text(importResult, style = MaterialTheme.typography.bodyLarge)
+    if (importResult != null) Outcome(importResult)
     Row {
         if (problem != null) Button(onImport) { Text(stringResource(R.string.import_runtime)) }
         else FilledTonalButton(onImport) { Text(stringResource(R.string.import_other_runtime)) }

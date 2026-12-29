@@ -79,10 +79,10 @@ fun SourcesPane(
     val problem = problemWith(state.runtime)
     if (problem != null) {
         Notice(R.drawable.ic_warning, problem.title, problem.detail) {
+            if (importResult != null) Outcome(importResult, Modifier.fillMaxWidth())
             Button(onImport) { Text(stringResource(R.string.import_runtime)) }
             NdiLink(onOpenLink)
         }
-        if (importResult != null) Text(importResult, style = MaterialTheme.typography.bodyLarge)
         if (state.runtime.detail.isNotBlank() && state.runtime.status != RuntimeStatus.NotFound) Hint(state.runtime.detail)
     } else if (state.sources.isEmpty()) {
         Searching(onAddAddress)

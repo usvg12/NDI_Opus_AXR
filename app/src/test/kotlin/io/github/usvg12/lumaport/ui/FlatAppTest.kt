@@ -139,6 +139,25 @@ class FlatAppTest {
         assertThat(device.receiver.engine.state.value.runtime.status).isEqualTo(RuntimeStatus.Ok)
     }
 
+    /** Somebody who sees nothing happen would choose the same file again and again. */
+    private fun checkThatOutcomeIsSeen() {
+        fun check(message: String) {
+            compose.until("the explanation") { isThere(message) }
+            compose.waitForIdle()
+            val node = compose.onNodeWithText(message).fetchSemanticsNode()
+            assertWithMessage("Visible part of \"$message\"").that(node.boundsInRoot.height).isWithin(1f).of(node.size.height.toFloat())
+        }
+        compose.until("the question") { isThere("The NDI library is missing") }
+        pick("This is the read-me".toByteArray())
+        check("That is not the NDI library. The right file is called libndi.so.")
+        press("Settings")
+        pick(null)
+        check("The file could not be read.")
+    }
+
+    @Test @Config(qualifiers = "w640dp-h400dp-land") fun `says beside the button what is wrong with a file`() = checkThatOutcomeIsSeen()
+    @Test @Config(qualifiers = "w400dp-h400dp", fontScale = 2f) fun `says so with the largest text in the smallest window`() = checkThatOutcomeIsSeen()
+
     @Test fun `a source from before there was a library appears once there is one`() {
         val intent = Intent().putExtra(MainActivity.EXTRA_SOURCE, "STUDIO (Camera 1)")
         compose.runOnUiThread { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(compose.activity, intent) }
