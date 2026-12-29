@@ -69,6 +69,8 @@ tasks.withType<Test>().configureEach {
     inputs.files(fileTree(hostEngineDir) { include("tests/*.so") }).withPropertyName("hostEngine").withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("java.library.path", hostEngineDir.get().dir("tests").asFile.path)
     systemProperty("lp.fakeNdi", hostEngineDir.get().file("tests/libfake_ndi.so").asFile.path)
+    // Where Robolectric gets Android from. Maven Central itself often refuses shared computers, such as GitHub's.
+    systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
     environment("LP_FAKE_NDI_SOURCES", "STUDIO (Camera 1)=10.0.0.5:5961;OB VAN (Rig SBS)=10.0.0.6:5961")
     // A native library belongs to one class loader, and Robolectric brings its own.
     forkEvery = 1

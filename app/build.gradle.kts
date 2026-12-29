@@ -107,6 +107,8 @@ tasks.withType<Test>().configureEach {
     systemProperty("java.library.path", hostEngine.get().asFile.path)
     systemProperty("lp.fakeNdi", hostEngine.get().file("libfake_ndi.so").asFile.path)
     environment("LP_FAKE_NDI_SOURCES", "STUDIO (Camera 1)=10.0.0.5:5961;STUDIO (Camera 2)=10.0.0.5:5962;OB VAN (Rig SBS)=10.0.0.6:5961")
+    // Where Robolectric gets Android from. Maven Central itself often refuses shared computers, such as GitHub's.
+    systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
     systemProperty("robolectric.graphicsMode", "NATIVE")
     systemProperty("robolectric.pixelCopyRenderMode", "hardware")
     maxHeapSize = "2g"
